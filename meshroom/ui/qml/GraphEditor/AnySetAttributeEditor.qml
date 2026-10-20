@@ -309,7 +309,6 @@ Pane {
         AttributeControls.TextFieldRow {
             text: root.defaultValue !== undefined && root.defaultValue !== null ? root.defaultValue : ""
             mandatory: false
-            attribute: root.targetAttribute
             editable: true
             onEditingFinished: (text) => root.defaultValue = text
             onAccepted: (parameterLabel, text) => {

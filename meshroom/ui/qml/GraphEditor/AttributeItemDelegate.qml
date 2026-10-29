@@ -333,6 +333,7 @@ RowLayout {
         attribute: root.attribute
         editable: root.editable
         isAutoValue: root.isAutoValue
+        focusTarget: parameterLabel
 
         // Containers are displayed by this delegate, other attributes by the value editor
         sourceComponent: {

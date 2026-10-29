@@ -311,7 +311,7 @@ Pane {
             mandatory: false
             editable: true
             onEditingFinished: (text) => root.defaultValue = text
-            onAccepted: (parameterLabel, text) => {
+            onAccepted: (text) => {
                 root.defaultValue = text
                 root.apply()
             }

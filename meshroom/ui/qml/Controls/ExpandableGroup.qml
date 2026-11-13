@@ -43,6 +43,13 @@ GroupBox {
 
         RowLayout {
             width: parent.width
+            MaterialToolButton {
+                ToolTip.text: root.expanded ? "Expand Less" : "Expand More"
+                text: root.expanded ? MaterialIcons.expand_less : MaterialIcons.expand_more
+                font.pointSize: 10
+                Layout.fillHeight: true
+                onClicked: root.expanded = !root.expanded
+            }
             Label {
                 text: root.title
                 Layout.fillWidth: true
@@ -54,14 +61,6 @@ GroupBox {
             RowLayout {
                 id: toolBar
                 height: parent.height
-
-                MaterialToolButton {
-                    ToolTip.text: root.expanded ? "Expand Less" : "Expand More"
-                    text: root.expanded ? MaterialIcons.expand_less : MaterialIcons.expand_more
-                    font.pointSize: 10
-                    implicitHeight: parent.height
-                    onClicked: root.expanded = !root.expanded
-                }
             }
         }
     }

@@ -6,11 +6,10 @@ import Controls 1.0
 import MaterialIcons 2.2
 import Utils 1.0
 
-FloatingPane {
+Pane {
     id: root
 
     implicitWidth: 200
-    opaque: true
     property var collection: null
     /** Viewer interactions shown by the help button (hidden if empty), see Viewer3D.interactions. */
     property var interactions: []

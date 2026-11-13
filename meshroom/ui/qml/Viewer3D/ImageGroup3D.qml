@@ -23,8 +23,34 @@ ExpandableGroup {
         width: parent.width
         spacing: 4
 
-        LoadingRemoveButton {
+        ToggleIconButton {
             Layout.leftMargin: 6
+            enabled: root.imageLayer !== null
+            active: root.imageLayer ? root.imageLayer.visible : false
+            activeIcon: MaterialIcons.visibility
+            inactiveIcon: MaterialIcons.visibility_off
+            activeToolTip: "Visible (Ctrl+Click: Show Only This Layer)"
+            inactiveToolTip: "Hidden (Ctrl+Click: Show Only This Layer)"
+            onClicked: {
+                if ((pressModifiers & Qt.ControlModifier) && root.collection)
+                {
+                    root.collection.showOnly(root.imageLayer)
+                }
+                else
+                {
+                    root.imageLayer.visible = !root.imageLayer.visible
+                }
+            }
+        }
+
+        // Empty space of the advanced toggle of the LayerRow, to align the labels
+        ToggleIconButton {
+            opacity: 0
+            enabled: false
+            activeIcon: MaterialIcons.keyboard_arrow_right
+        }
+
+        LoadingRemoveButton {
             loading: root.imageLayer ? root.imageLayer.loading === true : false
             toolTip: "Close"
             onRemoveRequested: {
@@ -49,25 +75,6 @@ ExpandableGroup {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.NoButton
-            }
-        }
-
-        ToggleIconButton {
-            enabled: root.imageLayer !== null
-            active: root.imageLayer ? root.imageLayer.visible : false
-            activeIcon: MaterialIcons.visibility
-            inactiveIcon: MaterialIcons.visibility_off
-            activeToolTip: "Visible (Ctrl+Click: Show Only This Layer)"
-            inactiveToolTip: "Hidden (Ctrl+Click: Show Only This Layer)"
-            onClicked: {
-                if ((pressModifiers & Qt.ControlModifier) && root.collection)
-                {
-                    root.collection.showOnly(root.imageLayer)
-                }
-                else
-                {
-                    root.imageLayer.visible = !root.imageLayer.visible
-                }
             }
         }
     }

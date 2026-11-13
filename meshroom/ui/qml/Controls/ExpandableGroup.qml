@@ -14,7 +14,7 @@ GroupBox {
     property int sidePadding: 6
     property alias labelBackground: labelBg
     property alias toolBarContent: toolBar.data
-    property alias expanded: expandButton.checked
+    property bool expanded: false
 
     padding: 2
     leftPadding: sidePadding
@@ -26,7 +26,7 @@ GroupBox {
         parent: paneLabel
         anchors.fill: parent
         onClicked: function(mouse) {
-            expandButton.checked = !expandButton.checked
+            root.expanded = !root.expanded
         }
     }
 
@@ -56,23 +56,11 @@ GroupBox {
                 height: parent.height
 
                 MaterialToolButton {
-                    id: expandButton
-                    ToolTip.text: "Expand More"
-                    text: MaterialIcons.expand_more
+                    ToolTip.text: root.expanded ? "Expand Less" : "Expand More"
+                    text: root.expanded ? MaterialIcons.expand_less : MaterialIcons.expand_more
                     font.pointSize: 10
                     implicitHeight: parent.height
-                    checkable: true
-                    checked: false
-
-                    onCheckedChanged: {
-                        if (checked) {
-                            ToolTip.text = "Expand Less"
-                            text = MaterialIcons.expand_less
-                        } else {
-                            ToolTip.text = "Expand More"
-                            text = MaterialIcons.expand_more
-                        }
-                    }
+                    onClicked: root.expanded = !root.expanded
                 }
             }
         }

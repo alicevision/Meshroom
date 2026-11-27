@@ -63,13 +63,18 @@ class ConversionNode(Node):
         if not attr.isInput or (self.graph and self.graph.isLoading):
             return
         # Any change on the inputs (connection, upstream value or conversion parameter) may change
-        # the converted value: notify the output attribute and the attributes connected to it.
+        # the converted value and the conversion error: notify the output attribute and the attributes connected to it,
+        # with the lists or groups containing them (which also report the conversion errors of their elements and children).
         output = self.outputAttribute
         output.valueChanged.emit()
         self.conversionErrorChanged.emit()
-        if self.graph:
-            for edge in self.graph.outEdges(output):
-                edge.dst.valueChanged.emit()
+        if not self.graph:
+            return
+        for edge in self.graph.outEdges(output):
+            edge.dst.valueChanged.emit()
+            for attr in edge.dst._selfAndParents():
+                attr.errorMessageChanged.emit()
+            edge.dst.node.hasInvalidAttributeChanged.emit()
 
     # The attribute holding the value to convert.
     inputAttribute = Property(Attribute, lambda self: self.attribute(self.nodeDesc.inputAttributeName), constant=True)

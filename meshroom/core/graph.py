@@ -1216,9 +1216,12 @@ class Graph(BaseObject):
         self.edges.add(edge)
         self.markNodesDirty(dstAttr.node)
         dstAttr.valueChanged.emit()
-        # The parents also report the links of their elements and children (see Attribute.hasAnyInputLinks)
+        # The parents also report the links and errors of their elements and children
+        # (see Attribute.hasAnyInputLinks and Attribute.getErrorMessages)
         for attr in dstAttr._selfAndParents():
             attr.inputLinksChanged.emit()
+            attr.errorMessageChanged.emit()
+        dstAttr.node.hasInvalidAttributeChanged.emit()
         for attr in srcAttr._selfAndParents():
             attr.outputLinksChanged.emit()
         return [edge.src, edge.dst], deletedEdge
@@ -1277,6 +1280,8 @@ class Graph(BaseObject):
         dstAttr.valueChanged.emit()
         for attr in dstAttr._selfAndParents():
             attr.inputLinksChanged.emit()
+            attr.errorMessageChanged.emit()
+        dstAttr.node.hasInvalidAttributeChanged.emit()
         for attr in edge.src._selfAndParents():
             attr.outputLinksChanged.emit()
         return [edge.src, dstAttr]

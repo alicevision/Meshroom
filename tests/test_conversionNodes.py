@@ -190,6 +190,21 @@ class TestConnectWithConversion:
         assert len(graph.nodes) == 2
         assert len(graph.edges) == 0
 
+    def test_convertedAttributesListTheirConversionNodes(self):
+        graph = Graph("")
+        source = graph.addNewNode(FloatSource.__name__)
+        target = graph.addNewNode(IntTarget.__name__)
+        target.values.append(0)
+
+        conversion = graph.connectWithConversion(source.value, target.value)
+        elementConversion = graph.connectWithConversion(source.value, target.values.at(0))
+
+        assert target.value.conversionNodes == [conversion]
+        # A list reports the conversion nodes of its elements
+        assert target.values.conversionNodes == [elementConversion]
+        assert target.otherValue.conversionNodes == []
+        assert conversion.outputAttribute.conversionNodes == []
+
 
 @pytest.mark.usefixtures("conversionNodeTypes")
 class TestConversionValue:
@@ -249,6 +264,48 @@ class TestConversionValue:
                 assert source.value.value is None
             # The same error is only logged once
             assert len([r for r in caplog.records if "Conversion error" in r.getMessage()]) == 1
+
+    def test_conversionErrorMakesTheConvertedAttributeInvalid(self):
+        with registeredNodeTypes([FailingConversion]):
+            graph = Graph("")
+            target = graph.addNewNode(IntTarget.__name__)
+            source = graph.addNewNode(FloatSource.__name__)
+            notified = []
+            source.hasInvalidAttributeChanged.connect(lambda: notified.append(source.hasInvalidAttribute))
+            assert not source.hasInvalidAttribute
+            graph.connectWithConversion(target.value, source.value, FailingConversion.__name__)
+
+            assert source.value.errorMessages == ["Conversion error (FailingConversion): Conversion error"]
+            assert source.hasInvalidAttribute
+            # The node is notified, to show its warning
+            assert notified and notified[-1]
+
+    @pytest.mark.parametrize("disconnect", ["removeEdge", "removeNode"])
+    def test_conversionErrorChangesNotifyTheConvertedAttributeAndItsParents(self, disconnect):
+        """ A list reports the conversion errors of its elements, so it is notified when they change. """
+        graph = Graph("")
+        source = graph.addNewNode(FloatSource.__name__)
+        target = graph.addNewNode(IntTarget.__name__)
+        target.values.append(0)
+        element = target.values.at(0)
+        conversion = graph.connectWithConversion(source.value, element, RoundFloat.__name__)
+        notified = []
+        element.errorMessageChanged.connect(lambda: notified.append(element))
+        target.values.errorMessageChanged.connect(lambda: notified.append(target.values))
+
+        # NaN cannot be converted to an int
+        source.value.value = float("nan")
+        assert target.values.errorMessages
+        assert element in notified and target.values in notified
+
+        # The disconnected attributes lose the conversion error
+        notified.clear()
+        if disconnect == "removeEdge":
+            graph.removeEdge(element)
+        else:
+            graph.removeNode(conversion.name)
+        assert not target.values.errorMessages
+        assert element in notified and target.values in notified
 
     def test_noConversionErrorWhileInputIsNotComputed(self):
         graph = Graph("")

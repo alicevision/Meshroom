@@ -27,7 +27,7 @@ from PySide6.QtCore import (
 from meshroom.core import sessionUid
 from meshroom.common import deprecated
 from meshroom.common.qt import QObjectListModel
-from meshroom.core.attribute import Attribute, AnySet, ListAttribute, ShapeAttribute
+from meshroom.core.attribute import Attribute, AnySet, ListAttribute, ShapeAttribute, attributeFactory
 from meshroom.core.files import MESHROOM_PROJECT_EXTENSION, MESHROOM_TEMPLATE_EXTENSION, withExtension
 from meshroom.core.graph import Graph, Edge, generateTempProjectFilepath
 from meshroom.core.graphIO import GraphIO
@@ -1391,10 +1391,79 @@ class UIGraph(QObject):
             self._addEdge(src, dst)
 
     def _addEdge(self, src, dst):
+        conversionNodeTypes = []
+        if not isinstance(src, AnySet) and not dst.validateIncomingConnection(src):
+            conversionNodeTypes = self._graph.getConversionNodeTypes(src, dst)
+        conversionNode = self._reusableConversionNode(dst, conversionNodeTypes)
+        if conversionNode:
+            # Reconnect the input of the conversion node in place, keeping its parameters
+            if conversionNode.inputAttribute.inputLink is not src:
+                self.push(commands.AddEdgeCommand(self._graph, src, conversionNode.inputAttribute))
+            return
         with self.groupedGraphModification(f"Connect '{src.fullName}'->'{dst.fullName}'"):
-            if dst in self._graph.edges.keys():
-                self.removeEdge(self._graph.edge(dst))
+            oldEdge = self._graph.edges.get(dst)
+            if oldEdge:
+                # Only disconnect `dst`: removeEdge would also remove it if it is a list element
+                self.push(commands.RemoveEdgeCommand(self._graph, oldEdge))
+            if conversionNodeTypes:
+                # Attributes of different types: connect them through the first available conversion node
+                self._addConversionNode(conversionNodeTypes[0], src, dst)
+                return
             self.push(commands.AddEdgeCommand(self._graph, src, dst))
+
+    def _reusableConversionNode(self, dst: Attribute, conversionNodeTypes: list[str]) -> Optional[Node]:
+        """
+        Return the conversion node already converting the value of `dst` if it can be reused to convert
+        a new source, or None.
+
+        Args:
+            dst: the attribute being connected.
+            conversionNodeTypes: the conversion node types able to convert the new source for `dst`.
+        """
+        edge = self._graph.edges.get(dst)
+        if edge is None or not edge.src.node.isConversionNode:
+            return None
+        node = edge.src.node
+        return node if node.nodeType in conversionNodeTypes else None
+
+    def _addConversionNode(self, nodeType: str, src: Attribute, dst: Attribute,
+                           position: Optional[Position] = None) -> Node:
+        """
+        [Undoable]
+        Create a conversion node of type `nodeType`, converting the value of `src` for `dst`.
+
+        Args:
+            nodeType: the conversion node type.
+            src: the attribute providing the value to convert.
+            dst: the attribute receiving the converted value.
+            position: the position of the node. If None, the node is placed between `src` and `dst`.
+
+        Returns:
+            The created conversion node.
+        """
+        if position is None:
+            position = self._graph.getConversionNodePosition(src, dst)
+        with self.groupedGraphModification(f"Connect '{src.fullName}' through {nodeType}"):
+            node = self.push(commands.AddNodeCommand(self._graph, nodeType, position=position))
+            self.push(commands.AddEdgeCommand(self._graph, src, node.inputAttribute))
+            self.push(commands.AddEdgeCommand(self._graph, node.outputAttribute, dst))
+        return node
+
+    @Slot(Attribute, Attribute, result=bool)
+    def canConvert(self, src: Attribute, dst: Attribute) -> bool:
+        """
+        Return whether `src` can be connected to `dst` through a conversion node, following the list rules
+        of `addEdge`: a list connected to a single attribute (for loop) is converted from its first element,
+        and a single attribute connected to a list is converted into a new element of the list.
+        """
+        if isinstance(src, ListAttribute) and not isinstance(dst, ListAttribute):
+            if len(src) == 0:
+                return False
+            src = src.at(0)
+        elif isinstance(dst, ListAttribute) and not isinstance(src, ListAttribute):
+            # Temporary element, matching the one that addEdge would append to the list
+            dst = attributeFactory(dst.desc.elementDesc, None, dst.isOutput, dst.node, dst)
+        return bool(self._graph.getConversionNodeTypes(src, dst))
 
     @Slot(Edge)
     def removeEdge(self, edge):

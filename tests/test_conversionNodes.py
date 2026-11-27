@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -7,6 +8,13 @@ from meshroom.core.exception import InvalidEdgeError
 from meshroom.core.graph import Graph, loadGraph
 from meshroom.core.node import ConversionNode, Status
 from meshroom.core.plugins.base import NodeDescProviderStatus
+from meshroom.nodes.conversion.BoolToInt import BoolToInt
+from meshroom.nodes.conversion.ChoiceToString import ChoiceToString
+from meshroom.nodes.conversion.FileToString import FileToString
+from meshroom.nodes.conversion.FloatToInt import FloatToInt
+from meshroom.nodes.conversion.IntToBool import IntToBool
+from meshroom.nodes.conversion.IntToFloat import IntToFloat
+from meshroom.nodes.conversion.StringToFile import StringToFile
 
 from .utils import registeredNodeTypes, registerNodeDesc, unregisterNodeDesc
 
@@ -448,3 +456,80 @@ class TestConversionNodeDescription:
         with registeredNodeTypes([RoundFloat]):
             provider = pluginManager.getNodeDescProvider(RoundFloat.__name__)
             assert provider.status == NodeDescProviderStatus.VALID
+
+    @pytest.mark.parametrize("mode,value,expected", [
+        ("round", 2.5, 3), ("round", -2.5, -3), ("round", 2.4, 2),
+        ("floor", 2.7, 2), ("floor", -2.2, -3),
+        ("ceil", 2.2, 3), ("ceil", -2.7, -2),
+        ("trunc", 2.7, 2), ("trunc", -2.7, -2),
+    ])
+    def test_floatToIntModes(self, mode, value, expected):
+        node = SimpleNamespace(mode=SimpleNamespace(value=mode))
+        assert FloatToInt().convert(node, value) == expected
+
+
+class MixedTypes(desc.Node):
+    inputs = [
+        desc.BoolParam(name="boolValue", label="Bool", description="", value=True),
+        desc.IntParam(name="intValue", label="Int", description="", value=0),
+        desc.FloatParam(name="floatValue", label="Float", description="", value=0.0),
+        desc.StringParam(name="stringValue", label="String", description="", value=""),
+        desc.File(name="fileValue", label="File", description="", value="/data/image.exr"),
+        desc.ChoiceParam(name="choiceValue", label="Choice", description="", values=["a", "b"], value="b"),
+        desc.ChoiceParam(name="multiChoiceValue", label="Multi Choice", description="", values=["a", "b", "c"],
+                         value=["a", "c"], exclusive=False),
+    ]
+    outputs = []
+
+
+BUILTIN_CONVERSIONS = [BoolToInt, IntToBool, ChoiceToString, FileToString, StringToFile, FloatToInt, IntToFloat]
+
+
+@pytest.fixture
+def builtinConversionNodeTypes():
+    with registeredNodeTypes([MixedTypes] + BUILTIN_CONVERSIONS):
+        yield
+
+
+@pytest.mark.usefixtures("builtinConversionNodeTypes")
+class TestBuiltinConversionNodes:
+    @pytest.mark.parametrize("nodeDesc", BUILTIN_CONVERSIONS)
+    def test_descriptionIsValid(self, nodeDesc):
+        assert pluginManager.getNodeDescProvider(nodeDesc.__name__).status == NodeDescProviderStatus.VALID
+
+    @pytest.mark.parametrize("srcName,dstName,nodeType,expected", [
+        ("boolValue", "intValue", "BoolToInt", 1),
+        ("intValue", "boolValue", "IntToBool", False),
+        ("intValue", "floatValue", "IntToFloat", 0.0),
+        ("floatValue", "intValue", "FloatToInt", 0),
+        ("choiceValue", "stringValue", "ChoiceToString", "b"),
+        ("multiChoiceValue", "stringValue", "ChoiceToString", "a,c"),
+        ("fileValue", "stringValue", "FileToString", "/data/image.exr"),
+        ("stringValue", "fileValue", "StringToFile", ""),
+    ])
+    def test_connectWithConversion(self, srcName, dstName, nodeType, expected):
+        graph = Graph("")
+        source = graph.addNewNode(MixedTypes.__name__)
+        target = graph.addNewNode(MixedTypes.__name__)
+        srcAttr, dstAttr = source.attribute(srcName), target.attribute(dstName)
+
+        assert graph.getConversionNodeTypes(srcAttr, dstAttr) == [nodeType]
+        graph.connectWithConversion(srcAttr, dstAttr)
+        assert dstAttr.value == expected
+
+    @pytest.mark.parametrize("srcName,dstName,lossy", [
+        ("boolValue", "intValue", False),
+        ("intValue", "boolValue", True),
+        ("intValue", "floatValue", False),
+        ("floatValue", "intValue", True),
+        ("choiceValue", "stringValue", False),
+        ("fileValue", "stringValue", False),
+        ("stringValue", "fileValue", False),
+    ])
+    def test_lossyConversions(self, srcName, dstName, lossy):
+        graph = Graph("")
+        source = graph.addNewNode(MixedTypes.__name__)
+        target = graph.addNewNode(MixedTypes.__name__)
+
+        conversionNode = graph.connectWithConversion(source.attribute(srcName), target.attribute(dstName))
+        assert conversionNode.isLossy is lossy

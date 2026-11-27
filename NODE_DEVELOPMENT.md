@@ -3,7 +3,7 @@
 
 ## Node Creation
 
-This guide shows how to implement five common Meshroom node types: Python-based `Node`, external-executable `CommandLineNode`, non-computational `InitNode`, `OutputNode` for pipeline exports, and lightweight `InlineNode`.
+This guide shows how to implement six common Meshroom node types: Python-based `Node`, external-executable `CommandLineNode`, non-computational `InitNode`, `OutputNode` for pipeline exports, lightweight `InlineNode`, and `ConversionNode` for conversions between attribute types.
 
 ### 1. Node (Pure Python)
 
@@ -162,6 +162,36 @@ class GetBaseName(desc.InlineNode):
     def process(self, node):
         node.baseName.value = os.path.basename(node.path.value)
 ```
+
+### 6. ConversionNode (attribute type conversion)
+
+Use `desc.ConversionNode` to convert a value from one attribute type to another.
+When two attributes of different types are connected, Meshroom inserts a conversion node able to convert between them.
+It is never computed: its output value is evaluated on-the-fly from its input value.
+
+A conversion node declares:
+- an input attribute named `input`, with the type to convert from,
+- a dynamic output attribute (`value=None`) named `output`, with the type to convert to,
+- optional parameters driving the conversion,
+- a `convert(self, node, value)` method returning the converted value.
+
+```python
+from meshroom.core import desc
+
+class IntToFloat(desc.ConversionNode):
+    inputs = [
+        desc.IntParam(name="input", label="Input", description="", value=0),
+    ]
+    outputs = [
+        desc.FloatParam(name="output", label="Output", description="", value=None),
+    ]
+
+    def convert(self, node, value):
+        return float(value)
+```
+
+Optional class attributes: `priority` (the highest one is used when several conversion node types can convert the same attributes) and `lossy = True` for a conversion that may lose information (e.g. float to int).
+Built-in conversion nodes live in `meshroom/nodes/conversion/`.
 
 
 ## Attribute Types Available in Meshroom Nodes

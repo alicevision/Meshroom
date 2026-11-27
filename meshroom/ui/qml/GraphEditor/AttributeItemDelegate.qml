@@ -35,6 +35,16 @@ RowLayout {
     readonly property bool hasAutoValue: !!attribute && !!attribute.desc && attribute.desc.hasAutoValue === true && !attribute.keyable
     readonly property bool isAutoValue: hasAutoValue && attribute.value === attribute.desc.autoValue
     property var lastManualValue: undefined  // Value to restore when the automatic value is turned off
+    // Conversion node providing the value of this attribute, if any
+    readonly property var conversionNode: {
+        if (!attribute)
+            return null
+        if (attribute.isOutput && attribute.node.isConversionNode)
+            return attribute.node
+        if (attribute.isLink && attribute.inputLink.node.isConversionNode)
+            return attribute.inputLink.node
+        return null
+    }
 
     signal doubleClicked(var mouse, var attr)
     signal inAttributeClicked(var srcItem, var mouse, var inAttributes)
@@ -97,6 +107,23 @@ RowLayout {
             width: parent.width
             height: parent.height
 
+            // Conversion node converting the value of this attribute
+            MaterialToolButton {
+                visible: Boolean(root.conversionNode && object.isLink)
+                text: MaterialIcons.circle
+                font.pointSize: 6
+                Layout.fillHeight: true
+                textColor: root.conversionNode && root.conversionNode.conversionError ? Colors.red : Colors.conversion
+                ToolTip.text: root.conversionNode ? "Go to the conversion node (" + root.conversionNode.nodeType + ")" : ""
+                onClicked: {
+                    // Select it too, so that the node actions (delete, cut...) apply to the displayed node
+                    const node = root.conversionNode
+                    _currentScene.clearNodeSelection()
+                    _currentScene.selectNodes([node])
+                    _currentScene.selectedNode = node
+                }
+            }
+
             // In connection
             MaterialToolButton {
                 id: navButtonIn
@@ -114,7 +141,12 @@ RowLayout {
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
 
                     onClicked: function(mouse) {
-                        root.inAttributeClicked(navButtonIn, mouse, object.allInputLinks)
+                        // Go to the attributes providing the values, through the conversion nodes
+                        const inAttributes = object.allInputLinks.map(function(attr) {
+                            const conversionInput = attr.node.isConversionNode ? attr.node.inputAttribute.inputLink : null
+                            return conversionInput ? conversionInput : attr
+                        })
+                        root.inAttributeClicked(navButtonIn, mouse, inAttributes)
                     }
                 }
 
@@ -339,8 +371,12 @@ RowLayout {
 
         // Containers are displayed by this delegate, other attributes by the value editor
         sourceComponent: {
-            if (!attribute.keyable && attribute.value === undefined)
+            if (!attribute.keyable && attribute.value === undefined) {
+                // Show why the converted value is missing
+                if (root.conversionNode && root.conversionNode.conversionError)
+                    return conversionErrorComponent
                 return valueComponent
+            }
             switch (attribute.type) {
                 case "ListAttribute":
                     return listAttributeComponent
@@ -349,6 +385,23 @@ RowLayout {
                     return groupAttributeComponent
                 default:
                     return valueComponent
+            }
+        }
+
+        Component {
+            id: conversionErrorComponent
+            // Same look as the read-only text fields, showing the conversion error in red
+            TextField {
+                readOnly: true
+                selectByMouse: true
+                text: root.conversionNode.conversionError
+                color: Colors.red
+                ToolTip.text: text
+                ToolTip.visible: hovered
+                background: Rectangle {
+                    color: Qt.darker(palette.window, 1.2)
+                    radius: 2
+                }
             }
         }
 

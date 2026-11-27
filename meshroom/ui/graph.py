@@ -341,6 +341,9 @@ class GraphLayout(QObject):
         zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
         for i in range(fromIndex, toIndex + 1):
             n = self.graph.nodes.at(i)
+            if n.isConversionNode:
+                # Conversion nodes are not displayed: their edges go to the converted attributes
+                continue
             grid[getDepth(n) - zeroDepth].append(n)
 
         with self.graph.groupedGraphModification("Graph Auto-Layout"):
@@ -1150,19 +1153,23 @@ class UIGraph(QObject):
                 self.setAttribute(node.internalAttribute("nodeHeight"), height)
         return node
 
+    def _getSelectedMovableNodes(self) -> list[Node]:
+        """ Return the selected nodes that can be moved (conversion nodes are not displayed). """
+        return [node for node in self.iterSelectedNodes() if not node.isConversionNode]
+
     @Slot(QPoint)
     def moveSelectedNodesBy(self, offset: QPoint):
         """ Move all the selected nodes by the given `offset`. """
 
         with self.groupedGraphModification("Move Selected Nodes"):
-            for node in self.iterSelectedNodes():
+            for node in self._getSelectedMovableNodes():
                 position = Position(node.x + offset.x(), node.y + offset.y())
                 self.moveNode(node, position)
 
     def getMeanPosition(self):
         """ Get the average Position of selected nodes. """
         # Not great, would be better if Position was a non-tuple class
-        selectedNodes = self.getSelectedNodes()
+        selectedNodes = self._getSelectedMovableNodes()
         sum_pose = [0, 0]
         nb_tot = 0
         for selectedNode in selectedNodes:
@@ -1175,7 +1182,7 @@ class UIGraph(QObject):
     def alignHorizontally(self):
         """ All nodes are moved horizontally to the same position, on an average position of selected nodes. """
         nodePadding = 50
-        selectedNodes = self.getSelectedNodes()
+        selectedNodes = self._getSelectedMovableNodes()
         if len(selectedNodes) < 2:
             return
 
@@ -1195,7 +1202,7 @@ class UIGraph(QObject):
     @Slot()
     def alignVertically(self):
         """ All nodes are moved vertically to the same position, on an average position of selected nodes. """
-        selectedNodes = self.getSelectedNodes()
+        selectedNodes = self._getSelectedMovableNodes()
         if len(selectedNodes) < 2:
             return
 

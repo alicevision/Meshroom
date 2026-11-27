@@ -155,7 +155,9 @@ class CompatibilityNode(BaseNode):
             del params["invalidate"]
             attrDesc = None
             if isinstance(value, list):
-                elt = value[0] if value else ""  # Fallback: empty string value if list is empty
+                # Guess the element type from the first element that is not a link expression, which carries no type
+                # Fallback: empty string value if list is empty
+                elt = next((v for v in value if not Attribute.isLinkExpression(v)), value[0] if value else "")
                 eltDesc = CompatibilityNode.attributeDescFromValue("element", elt, isOutput)
                 attrDesc = desc.ListAttribute(elementDesc=eltDesc, **params)
             elif isinstance(value, dict):
@@ -222,6 +224,15 @@ class CompatibilityNode(BaseNode):
                     return None
             return attrDesc
 
+        # A list is homogeneous: match its first element like an attribute, so that a group element holding
+        # links is accepted. Linked elements (serialized as link expressions) carry no type: match the first other one
+        if isinstance(attrDesc, desc.ListAttribute) and isinstance(value, list):
+            elementDesc = attrDesc.elementDesc
+            sample = next((v for v in value if not Attribute.isLinkExpression(v)), None)
+            if sample is not None and CompatibilityNode.attributeDescFromName([elementDesc], elementDesc.name, sample, strict) is None:
+                return None
+            return attrDesc
+
         # If it passes the 'matchDescription' test
         if attrDesc.matchDescription(value, strict):
             return attrDesc
@@ -282,22 +293,8 @@ class CompatibilityNode(BaseNode):
         if value is None:
             return attrDesc
 
-        if Attribute.isLinkExpression(value):
-            return attrDesc
-
-        # If it is a GroupAttribute, all the attributes within the group should be matched
-        # individually so that links can correctly be evaluated
-        if isinstance(attrDesc, desc.GroupAttribute):
-            # A group is serialized as a dict: any other value comes from a different attribute type
-            if not isinstance(value, dict):
-                return None
-            for k, v in value.items():
-                if CompatibilityNode.attributeDescFromName(attrDesc.items, k, v, strict) is None:
-                    return None
-            return attrDesc
-
-        # return the attribute description if the given value passes the 'matchDescription' test
-        return attrDesc if attrDesc.matchDescription(value, strict) else None
+        # Match the value like for a node type description: links, groups and lists of linked elements included
+        return CompatibilityNode.attributeDescFromName([attrDesc], attrDesc.name, value, strict)
 
     def _addAttribute(self, name, val, isOutput, internalAttr=False):
         """

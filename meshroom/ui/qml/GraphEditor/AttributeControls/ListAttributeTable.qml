@@ -45,8 +45,9 @@ MTableView {
             anchors.centerIn: cell.isCheckBox ? parent : undefined
             anchors.margins: 1
             attribute: cell.object
-            // Same rules as AttributeItemDelegate, for each child attribute (which can be linked on its own)
-            editable: root.editable && !!cell.object && !cell.object.isLink &&
+            // Same rules as AttributeItemDelegate, for each child attribute (which can be linked on its own).
+            // The attribute editor hides disabled attributes: a table can't hide a single cell, so they are read-only.
+            editable: root.editable && !!cell.object && cell.object.enabled && !cell.object.isLink &&
                       !(cell.object.keyable && _currentScene.selectedViewId === "-1")
             sourceComponent: cell.isContainer ? containerComponent : valueComponent
         }

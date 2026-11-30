@@ -100,10 +100,13 @@ GridLayout {
         // Sizes are all set explicitly, as the headers only follow explicit sizes.
         // Automatic widths are kept to tell them apart from the ones set by the user.
         property var autoColumnWidths: []
-        // Largest content measured so far: TableView only measures loaded cells, and columns and rows
+        // Largest content measured so far: TableView only measures loaded cells, and columns
         // must not shrink when they are scrolled out of the view
         property var contentColumnWidths: []
-        property var contentRowHeights: []
+        // Last height measured for each cell, as [row][column]. Rows are sized from the cells' latest heights rather
+        // than the largest ones, as cells can wrap until their column gets its final width. The cells of the columns
+        // scrolled out of the view keep their height, for rows not to shrink when scrolling.
+        property var cellHeights: []
 
         function updateColumnWidths() {
             const stretchedWidth = (width - rightMargin) / columns
@@ -127,13 +130,18 @@ GridLayout {
             contentWidth = totalWidth
         }
 
+        // Only the loaded rows are measured: the others keep their height
         function updateRowHeights() {
-            for (let row = 0; row < rows; row++) {
-                contentRowHeights[row] = Math.max(contentRowHeights[row] || 0, implicitRowHeight(row),
-                                                  verticalHeader.implicitRowHeight(row))
-                // Rows that have never been loaded can't be measured yet
-                if (contentRowHeights[row] > 0 && contentRowHeights[row] !== explicitRowHeight(row))
-                    setRowHeight(row, contentRowHeights[row])
+            for (let row = topRow; row <= bottomRow; row++) {
+                const heights = cellHeights[row] || (cellHeights[row] = [])
+                for (let column = leftColumn; column <= rightColumn; column++) {
+                    const cell = itemAtCell(Qt.point(column, row))
+                    if (cell)
+                        heights[column] = cell.implicitHeight
+                }
+                const height = Math.max(verticalHeader.implicitRowHeight(row), ...heights.filter(h => h !== undefined))
+                if (height > 0 && height !== explicitRowHeight(row))
+                    setRowHeight(row, height)
             }
         }
 
@@ -146,6 +154,7 @@ GridLayout {
             clearColumnWidths()
             autoColumnWidths = []
             contentColumnWidths = []
+            resetRowHeights()
             Qt.callLater(updateColumnWidths)
         }
 
@@ -154,7 +163,7 @@ GridLayout {
         // the loaded cells are still the former rows'.
         function resetRowHeights() {
             clearRowHeights()
-            contentRowHeights = []
+            cellHeights = []
         }
 
         Connections {

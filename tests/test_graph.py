@@ -427,3 +427,18 @@ def test_submit_keeps_dependency_reachable_through_computed_node(graphSavedOnDis
     nodes, edges = submitter.submit.call_args[0][:2]
     assert set(nodes) == {tC, tE}
     assert (tE, tC) in set(edges)
+
+
+def test_createsCycle():
+    graph = Graph("Tests cycle detection")
+
+    tA = graph.addNewNode("AppendText", inputText="echo A")
+    tB = graph.addNewNode("AppendText", inputText="echo B")
+    tC = graph.addNewNode("AppendText", inputText="echo C")
+
+    tA.output.connectTo(tB.input)
+    tB.output.connectTo(tC.input)
+
+    assert graph.createsCycle(tA.output, tA.input)
+    assert graph.createsCycle(tC.output, tA.input)
+    assert not graph.createsCycle(tA.output, tC.input)

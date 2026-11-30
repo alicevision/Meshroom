@@ -239,12 +239,6 @@ Loader {
                 if (!hasExprError)
                     setTextFieldAttribute(evaluatedValue)
             }
-            Component.onDestruction: (activeFocus, hasExprError, displayValue) =>  {
-                if (activeFocus) {
-                    if (!hasExprError)
-                        setTextFieldAttribute(evaluatedValue)
-                }
-            }
             onPressedChanged: (pressed, formattedValue) => {
                 if (!pressed) {
                     if (root.attribute.keyable)

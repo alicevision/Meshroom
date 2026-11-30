@@ -31,7 +31,16 @@ RowLayout {
         // of the number. When we are editing (item is in focus), the content should follow the editing.
         autoScroll: activeFocus
         isInt: root.type === "FloatParam" ? false : true
-        onEditingFinished: root.editingFinished(hasExprError, expressionTextField.evaluatedValue, expressionTextField.text, expressionTextField.displayValue)
+        // ExpressionTextField commits a valid expression by assigning 'text', which breaks its binding:
+        // restore it for the field to keep following the slider and the attribute's value
+        function restoreTextBinding() {
+            if (!hasExprError)
+                text = Qt.binding(function() { return expressionTextField.displayValue })
+        }
+        onEditingFinished: {
+            root.editingFinished(hasExprError, expressionTextField.evaluatedValue, expressionTextField.text, expressionTextField.displayValue)
+            restoreTextBinding()
+        }
         background: Rectangle {
                 border.color: errorMessages.length ? "orange" : "transparent"
                 color: Qt.darker(palette.window, 1.2)
@@ -39,6 +48,7 @@ RowLayout {
             }
         onAccepted: {
             root.accepted(hasExprError, expressionTextField.evaluatedValue, expressionTextField.text, expressionTextField.displayValue)
+            restoreTextBinding()
             // When the text is too long, display the left part
             // (with the most important values and cut the floating point details)
             ensureVisible(0)

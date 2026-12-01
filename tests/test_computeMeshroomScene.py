@@ -99,8 +99,8 @@ def test_sceneAttributesAreExposedAndOverridden(tmp_path):
         assert computedScenePath != scenePath
         assert computedValues(computedScenePath) == ("/data/other shots/b.jpg", 5)
         args = shlex.split(node.nodeDesc.buildCommandLine(SimpleNamespace(node=node)))
-        assert Path(args[1]).name == "meshroom_batch"
-        assert Path(args[args.index("-p") + 1]) == computedScenePath
+        assert Path(args[1]).name == "meshroom_compute"
+        assert Path(args[2]) == computedScenePath
 
         # The given scene is not modified
         assert computedValues(scenePath) == ("/data/my shots/a.jpg", 3)
@@ -121,12 +121,12 @@ def test_argumentsAreInTheCommandRunInThePluginEnv(tmp_path):
         node.scene.value = str(scenePath)
 
         args = shlex.split(node.nodeDesc.buildCommandLine(SimpleNamespace(node=node)))
-        # The meshroom_batch arguments are part of the command run by "rez env", with their quotes kept
+        # The meshroom_compute arguments are part of the command run by "rez env", with their quotes kept
         assert args[:4] == ["rez", "env", "mayaPackage", "-c"]
         assert len(args) == 5
         commandArgs = shlex.split(args[4])
         assert commandArgs[0].startswith("PYTHONPATH=$PYTHONPATH")
-        assert Path(commandArgs[commandArgs.index("-p") + 1]) == Path(node.nodeDesc._computedScenePath(node))
+        assert Path(commandArgs[3]) == Path(node.nodeDesc._computedScenePath(node))
 
 
 def test_sceneValuesAreTheDefaultsOfTheExposedInputs(tmp_path):

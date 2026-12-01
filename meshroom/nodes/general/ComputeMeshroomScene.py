@@ -23,7 +23,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-_MESHROOM_BATCH = Path(_MESHROOM_ROOT) / "bin" / "meshroom_batch"
+_MESHROOM_COMPUTE = Path(_MESHROOM_ROOT) / "bin" / "meshroom_compute"
+_MESHROOM_SUBMIT = Path(_MESHROOM_ROOT) / "bin" / "meshroom_submit"
 
 
 def isValidSceneFileValidator(node, _) -> Tuple[bool, List[str]]:
@@ -86,18 +87,18 @@ def computeSceneCommand(node) -> str:
     """ Return the command computing or submitting the scene saved by a ComputeMeshroomScene node before being computed. """
     nodeDesc = node.nodeDesc
     scenePath = shlex.quote(nodeDesc._computedScenePath(node))
-    cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_BATCH))} -p {scenePath} --save {scenePath}"
-    if node.forceCompute.value:
-        cmd += " --forceCompute"
 
     if node.submit.value:
-        cmd += " --submit"
+        cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_SUBMIT))} {scenePath}"
         if node.submitter.value:
             cmd += f" --submitter {shlex.quote(node.submitter.value)}"
         if node.submitLabel.value:
             cmd += f" --submitLabel {shlex.quote(node.submitLabel.value)}"
-    else:
-        cmd += " --compute yes"
+        return cmd
+
+    cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_COMPUTE))} {scenePath}"
+    if node.forceCompute.value:
+        cmd += " --forceCompute"
     return cmd
 
 

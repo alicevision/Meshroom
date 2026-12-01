@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import argparse
+import os
 
 import meshroom
 meshroom.setupEnvironment()
@@ -17,7 +18,7 @@ parser.add_argument('--submitter',
                     help='Execute job with a specific submitter.')
 parser.add_argument("--submitLabel",
                     type=str,
-                    default='[Meshroom] {projectName}',
+                    default=os.environ.get('MESHROOM_SUBMIT_LABEL', '[Meshroom] {projectName}'),
                     help="Label of a node in the submitter")
 
 args = parser.parse_args()

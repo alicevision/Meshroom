@@ -80,6 +80,9 @@ Item {
         } else {
             nodes = uigraph.duplicateNodes(uigraph.getSelectedNodes())
         }
+        // Nothing is duplicated when only hidden conversion nodes are selected
+        if (nodes.length === 0)
+            return
         uigraph.selectedNode = nodes[0]
         uigraph.selectNodes(nodes)
     }
@@ -91,6 +94,14 @@ Item {
             Clipboard.clear()
             Clipboard.setText(nodeContent)
         }
+        return nodeContent !== ''
+    }
+
+    /// Copy the selected nodes to clipboard and remove them, only if something was copied
+    /// (a selection of hidden conversion nodes copies nothing: it must not be lost)
+    function cutNodes() {
+        if (copyNodes())
+            uigraph.removeSelectedNodes()
     }
 
     /// Paste content of clipboard to graph editor and create new node if valid
@@ -128,8 +139,7 @@ Item {
             duplicateNode(event.modifiers === Qt.AltModifier)
         } else if (event.key === Qt.Key_X) {
             if (event.modifiers === Qt.ControlModifier) {
-                copyNodes()
-                uigraph.removeSelectedNodes()
+                cutNodes()
             }
             else {
                 uigraph.disconnectSelectedNodes()
@@ -628,11 +638,23 @@ Item {
                     property var src: {
                         return getAttributePin(edge.src, root._attributeToDelegate)
                         }
+                    // Conversion nodes are not displayed: the edge entering a conversion node goes straight to the
+                    // converted attribute, and the edge leaving it is hidden
+                    readonly property bool fromConversion: Boolean(edge.src && edge.src.node.isConversionNode)
+                    readonly property bool toConversion: Boolean(edge.dst && edge.dst.node.isConversionNode)
+                    // The attribute displayed at the end of the edge
+                    readonly property var dstAttribute: {
+                        if (toConversion) {
+                            const outputLinks = edge.dst.node.outputAttribute.outputLinks
+                            return outputLinks.length > 0 ? outputLinks[0] : null
+                        }
+                        return edge.dst
+                    }
                     property var dst: {
-                        return getAttributePin(edge.dst, root._attributeToDelegate)
+                        return getAttributePin(dstAttribute, root._attributeToDelegate)
                         }
                     property bool isValidEdge: src != null && dst != null
-                    visible: isValidEdge && src.visible && dst.visible
+                    visible: isValidEdge && src.visible && dst.visible && !fromConversion
 
                     property var loopSource: edge.src && edge.src.root && edge.src.root.value ? edge.src.root : null
                     property bool forLoop: src != null && dst != null &&
@@ -640,14 +662,17 @@ Item {
                                            src.attribute.type === "ListAttribute" &&
                                            dst.attribute.type != "ListAttribute"
 
-                    property bool inFocus: containsMouse || (edgeMenu.opened && edgeMenu.currentEdge === edge)
+                    // Hovering the pin of a converted attribute highlights the converted edges (to find them among
+                    // the edges of a list or a folded group)
+                    property bool inFocus: containsMouse || (edgeMenu.opened && edgeMenu.currentEdge === edge) ||
+                                           (toConversion && isValidEdge && Boolean(dst.conversionHovered))
 
                     edge: object
                     isForLoop: forLoop
                     loopSize: forLoop ? loopSource.value.count : 0
 
                     iteration: forLoop ? loopSource.value.indexOf(edge.src) : 0
-                    color: edge.dst === root.edgeAboutToBeRemoved ? "red" : inFocus ? activePalette.highlight : activePalette.text
+                    color: dstAttribute === root.edgeAboutToBeRemoved ? "red" : inFocus ? activePalette.highlight : activePalette.text
                     thickness: {
                         if (forLoop) {
                             return (inFocus) ? 4 : 3
@@ -880,10 +905,7 @@ Item {
                         enabled: true
                         ToolTip.text: "Copy selection to the clipboard and remove it"
                         ToolTip.visible: hovered
-                        onTriggered: {
-                            copyNodes()
-                            uigraph.removeSelectedNodes()
-                        }
+                        onTriggered: cutNodes()
                     }
                     MenuItem {
                         text: "Copy Node(s)"
@@ -1315,7 +1337,19 @@ Item {
                         }
                     }
 
-                    sourceComponent: object.isBackdropNode ? backdropComponent : nodeComponent
+                    Component {
+                        id: conversionComponent
+                        // Conversion nodes are not displayed: their edges go to the converted attribute
+                        Item {
+                            property var node: object
+                            readonly property bool isConversionNode: true
+                            visible: false
+                            x: node.x
+                            y: node.y
+                        }
+                    }
+
+                    sourceComponent: object.isBackdropNode ? backdropComponent : object.isConversionNode ? conversionComponent : nodeComponent
 
                     onLoaded: {
                         nodeLoader.z = Qt.binding(function() { return nodeLoader.item ? nodeLoader.item.z : 0 })

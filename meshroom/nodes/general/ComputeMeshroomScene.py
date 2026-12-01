@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-__version__ = "2.0"
+__version__ = "2.1"
 
 import os
 import re
@@ -12,7 +12,7 @@ from meshroom.core.attribute import AnySet, Attribute, GroupAttribute, ListAttri
 from meshroom.core.desc.validators import success
 from meshroom.core.desc.validators import error
 from meshroom.core.exception import InvalidEdgeError
-from meshroom.core.graph import loadGraph
+from meshroom.core.graph import Graph, GraphModification, loadGraph
 from meshroom.core import desc
 
 from meshroom import _MESHROOM_ROOT
@@ -82,50 +82,14 @@ def resolvedValue(attr: Attribute):
     return attr.evalValue
 
 
-def overrideValue(attr: Attribute) -> str:
-    """ Return the value of an attribute as expected by meshroom_batch --paramOverrides. """
-    value = attr.value
-    # Non-exclusive choices are given as comma-separated values
-    if isinstance(value, (list, tuple)):
-        return ",".join(str(v) for v in value)
-    return str(value)
-
-
 def computeSceneCommand(node) -> str:
-    """
-    Return the command computing or submitting the scene of a ComputeMeshroomScene node with meshroom_batch.
-    A function rather than an override of buildCommandLine, so that all its arguments are in the command run in the
-    plugin's environment.
-    """
+    """ Return the command computing or submitting the scene saved by a ComputeMeshroomScene node before being computed. """
     nodeDesc = node.nodeDesc
-    cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_BATCH))}"
-
-    # Only the inputs whose value differs from the scene are overridden
-    try:
-        scene = loadGraph(node.scene.value)
-    except Exception as e:
-        raise RuntimeError(f"Cannot read the scene '{node.scene.value}': {e}") from e
-    sceneInputs = []
-    for attr in flattenAttributes(node.inputs.value):
-        sceneAttr = nodeDesc._sceneAttribute(scene, attr.name)
-        if sceneAttr is None:
-            logger.warning(f"'{decodeAttributeName(attr.name)}' does not exist in the scene anymore: not overridden.")
-            continue
-        if overrideValue(attr) != overrideValue(sceneAttr):
-            # Each argument is quoted, as the command line is split with shlex before being executed
-            sceneInputs.append(shlex.quote(f"{decodeAttributeName(attr.name)}={overrideValue(attr)}"))
-
-    # The computed scene is saved in the node's folder so that the given scene file is left untouched
-    cmd += f" -p {shlex.quote(node.scene.value)} --save {shlex.quote(nodeDesc._computedScenePath(node))}"
-
-    # ForceCompute
+    scenePath = shlex.quote(nodeDesc._computedScenePath(node))
+    cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_BATCH))} -p {scenePath} --save {scenePath}"
     if node.forceCompute.value:
         cmd += " --forceCompute"
 
-    if sceneInputs:
-        cmd += " --paramOverrides " + " ".join(sceneInputs)
-
-    # Compute or Submit
     if node.submit.value:
         cmd += " --submit"
         if node.submitter.value:
@@ -134,7 +98,6 @@ def computeSceneCommand(node) -> str:
             cmd += f" --submitLabel {shlex.quote(node.submitLabel.value)}"
     else:
         cmd += " --compute yes"
-
     return cmd
 
 
@@ -173,7 +136,38 @@ class ComputeMeshroomScene(desc.CommandLineNode):
         """ Return the path where the scene is saved before being computed, with its cache folder next to it. """
         return os.path.join(node.internalFolder, "scene.mg")
 
+    def saveScene(self, node):
+        """
+        Save the scene to compute in the node's folder, so that the given scene file is left untouched, with the values
+        of the exposed inputs that differ from the given scene. It is loaded as a template, without its output nodes.
+        """
+        scene = Graph(name=node.scene.value)
+        try:
+            scene.initFromTemplate(node.scene.value)
+        except Exception as e:
+            raise RuntimeError(f"Cannot read the scene '{node.scene.value}': {e}") from e
+
+        with GraphModification(scene):
+            for attr in flattenAttributes(node.inputs.value):
+                sceneAttr = self._sceneAttribute(scene, attr.name)
+                if sceneAttr is None:
+                    logger.warning(f"'{decodeAttributeName(attr.name)}' does not exist in the scene anymore: not overridden.")
+                    continue
+                if attr.value != sceneAttr.value:
+                    logger.info(f"Override {sceneAttr.fullName}={attr.value}")
+                    sceneAttr.value = attr.value
+
+        if not scene.canComputeLeaves:
+            raise RuntimeError(f"The scene '{node.scene.value}' cannot be computed. Check for compatibility issues.")
+
+        scenePath = self._computedScenePath(node)
+        os.makedirs(os.path.dirname(scenePath), exist_ok=True)
+        scene.save(scenePath)
+
     def processChunk(self, chunk):
+        # Saved on each compute, not in a preprocess that is skipped once finished: a retry after a failure
+        # must compute the current scene, whose content is not part of the node's UID
+        self.saveScene(chunk.node)
         super().processChunk(chunk)
         self._updateOutputs(chunk.node)
 
@@ -416,8 +410,8 @@ class ComputeMeshroomScene(desc.CommandLineNode):
             attributes = flattenAttributes(inputNode.getAttributes(), lambda attr: not attr.isInput or attr.isLink)
             self._exposeAttributes(node.inputs, attributes)
 
-        # Only GraphOutput nodes are exposed: the output nodes are removed from the scene computed by meshroom_batch
-        # (without -o), and their attributes are export settings rather than results
+        # Only GraphOutput nodes are exposed: the output nodes are removed from the computed scene, and their attributes
+        # are export settings rather than results
         graphOutputNode = graph.findGraphOutputNode()
         if graphOutputNode:
             self._exposeAttributes(node.outputs, flattenAttributes(graphOutputNode.getAttributes()))

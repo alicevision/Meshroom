@@ -5,10 +5,13 @@ import re
 import shlex
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
 
 import pytest
 
 from meshroom.core import desc
+from meshroom.core.plugins.base import NodeDescProvider
+from meshroom.core.plugins.env import RezProcessEnv
 from meshroom.core.graph import Graph, loadGraph
 from meshroom.nodes.general.ComputeMeshroomScene import ComputeMeshroomScene, decodeAttributeName, encodeAttributeName
 from meshroom.nodes.general.GraphIO import GraphInput, GraphOutput
@@ -118,6 +121,26 @@ def test_sceneAttributesAreExposedAndOverridden(tmp_path):
             f"{graphInput.name}.ins.inputFile": "/data/other shots/b.jpg",
             f"{graphInput.name}.ins.count_": "5",
         }
+
+
+def test_argumentsAreInTheCommandRunInThePluginEnv(tmp_path):
+    rezEnv = RezProcessEnv("/plugin", {}, "mayaPlugin", None)
+    with registeredNodeTypes([ComputeMeshroomScene, GraphInput, GraphOutput]), \
+            patch.object(NodeDescProvider, "processEnv", new_callable=PropertyMock, return_value=rezEnv), \
+            patch.object(RezProcessEnv, "resolveRezSubrequires", return_value=["mayaPackage"]):
+        scenePath = tmp_path / "my scene.mg"
+        _saveScene(scenePath)
+        graph = Graph("")
+        node = graph.addNewNode("ComputeMeshroomScene")
+        node.scene.value = str(scenePath)
+
+        args = shlex.split(node.nodeDesc.buildCommandLine(SimpleNamespace(node=node)))
+        # The meshroom_batch arguments are part of the command run by "rez env", with their quotes kept
+        assert args[:4] == ["rez", "env", "mayaPackage", "-c"]
+        assert len(args) == 5
+        commandArgs = shlex.split(args[4])
+        assert commandArgs[0].startswith("PYTHONPATH=$PYTHONPATH")
+        assert Path(commandArgs[commandArgs.index("-p") + 1]) == scenePath
 
 
 def test_sceneValuesAreTheDefaultsOfTheExposedInputs(tmp_path):

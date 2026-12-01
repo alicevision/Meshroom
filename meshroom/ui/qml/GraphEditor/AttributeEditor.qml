@@ -32,7 +32,8 @@ ListView {
     ScrollBar.vertical: MScrollBar { id: scrollBar }
 
     delegate: Loader {
-        active: !object.hasDisplayableShape && (object.enabled || object.hasAnyOutputLinks) && (
+        // Unload as soon as the row is removed from the model (index -1), before its attribute is deleted
+        active: index >= 0 && !object.hasDisplayableShape && (object.enabled || object.hasAnyOutputLinks) && (
             !objectsHideable
             || ((!object.desc.advanced || GraphEditorSettings.showAdvancedAttributes)
             && (object.isDefault && GraphEditorSettings.showDefaultAttributes || !object.isDefault && GraphEditorSettings.showModifiedAttributes)

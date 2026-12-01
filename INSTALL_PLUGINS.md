@@ -126,6 +126,32 @@ If `templateInfo` is not a JSON object, Meshroom reports an error and ignores it
 
 Projects created from a registered template store its name and plugin (`sourceTemplate` in their header), so the metadata is always read from the installed template: updating it updates existing projects. Use `meshroom_info --pipeline <name>` to check it.
 
+## Plugin Menus
+
+A plugin can declare custom menus for the Meshroom UI with a `menu.py` file at the root of its `meshroom` folder. The file is executed when the plugin is loaded, and registers its menus with `MeshroomMenuManager`:
+
+```python
+from meshroom.ui.menu import Menu, MenuCallback, MeshroomMenuManager
+
+
+class OpenSettings(MenuCallback):
+    def __call__(self, menu, app, **kwargs):
+        ...
+
+
+menu = Menu("My Plugin")
+menu.addButton("Open Settings", callback=OpenSettings())
+MeshroomMenuManager.registerMenu(menu)
+```
+
+A `menu.py` file can register several menus. Within a menu, entries are identified by their name: two entries (or two items of a radio button) cannot share a name or a label. The optional `index` argument inserts an entry, or a top-level menu, at a given position instead of appending it. Callbacks must be callables (a function or a `MenuCallback` instance), called with the menu, the `MeshroomApp` and context-dependent keyword arguments (`enabled` for checkboxes, `selected` for radio buttons).
+
+Sub-menus (radio buttons included) can be nested up to 2 levels below a menu of the menu bar: deeper ones are displayed disabled, without their content, and a warning is logged. Characters of a label that no installed font can display (e.g. emojis without an emoji font) are removed from it.
+
+Only the `menu.py` file at the root of the `meshroom` folder is reserved: a `menu.py` in a subfolder is loaded like any other module.
+
+Menus are only loaded when Meshroom runs with its graphical interface: the file is ignored by the command-line tools (`meshroom_batch`, `meshroom_compute`).
+
 ## Installing a Plugin
 
 A plugin can be installed in one of three ways:

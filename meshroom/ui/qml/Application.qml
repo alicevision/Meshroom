@@ -693,6 +693,8 @@ Page {
             }
         }
         MenuBar {
+            id: menuBar
+
             palette.window: Qt.darker(activePalette.window, 1.15)
             Menu {
                 title: "File"
@@ -1095,6 +1097,21 @@ Page {
                     }
                 }
             }
+
+            Instantiator {
+                model: MeshroomMenuManager.menus
+
+                delegate: UserMenu {
+                    // Required to have the index because UserMenu is not an Item/Component
+                    required property int index
+
+                    menuData: MeshroomMenuManager.menus.at(index)
+                }
+
+                onObjectAdded: (index, object) => menuBar.insertMenu(menuBar.count - 1, object)
+                onObjectRemoved: (index, object) => menuBar.removeMenu(object)
+            }
+
             Menu {
                 title: "Help"
                 Action {

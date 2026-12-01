@@ -95,8 +95,9 @@ def test_sceneAttributesAreExposedAndOverridden(tmp_path):
         node.inputs.value.get(encodeAttributeName(f"{graphInput.name}.ins.inputFile")).value = "/data/other shots/b.jpg"
         node.inputs.value.get(encodeAttributeName(f"{graphInput.name}.ins.count_")).value = 5
         node.nodeDesc.saveScene(node)
-        computedScenePath = Path(node.nodeDesc._computedScenePath(node))
-        assert computedScenePath != scenePath
+        computedScenePath = Path(node.outputScene.value)
+        # The computed scene is exposed as an output, saved in the node's folder
+        assert computedScenePath.parent == Path(node.internalFolder)
         assert computedValues(computedScenePath) == ("/data/other shots/b.jpg", 5)
         args = shlex.split(node.nodeDesc.buildCommandLine(SimpleNamespace(node=node)))
         assert Path(args[1]).name == "meshroom_compute"
@@ -157,7 +158,7 @@ def test_argumentsAreInTheCommandRunInThePluginEnv(tmp_path):
         assert len(args) == 5
         commandArgs = shlex.split(args[4])
         assert commandArgs[0].startswith("PYTHONPATH=$PYTHONPATH")
-        assert Path(commandArgs[3]) == Path(node.nodeDesc._computedScenePath(node))
+        assert Path(commandArgs[3]) == Path(node.outputScene.value)
 
 
 def test_sceneValuesAreTheDefaultsOfTheExposedInputs(tmp_path):
@@ -234,7 +235,7 @@ def test_exposedOutputsAreSetFromTheComputedScene(tmp_path):
         node.scene.value = str(scenePath)
 
         node.nodeDesc.saveScene(node)
-        computedScenePath = Path(node.nodeDesc._computedScenePath(node))
+        computedScenePath = Path(node.outputScene.value)
         node.nodeDesc._updateOutputs(node)
 
         # The exposed output points to the cache of the computed scene, not to the one of the given scene
@@ -264,7 +265,7 @@ def test_exposedOutputsAreEvaluatedOnInlineNodes(tmp_path):
         node.scene.value = str(scenePath)
 
         node.nodeDesc.saveScene(node)
-        computedScenePath = Path(node.nodeDesc._computedScenePath(node))
+        computedScenePath = Path(node.outputScene.value)
         node.nodeDesc._updateOutputs(node)
 
         outputPath = Path(list(node.outputs.value)[0].value)
@@ -415,5 +416,5 @@ def test_sceneIsSavedAgainWhenRecomputed(tmp_path):
         with patch.object(desc.CommandLineNode, "processChunk"), patch.object(ComputeMeshroomScene, "_updateOutputs"):
             node.nodeDesc.processChunk(chunk)
 
-        computedScene = loadGraph(node.nodeDesc._computedScenePath(node))
+        computedScene = loadGraph(node.outputScene.value)
         assert computedScene.node(graphOutput.name).outs.value.get("result").value == "/fixed"

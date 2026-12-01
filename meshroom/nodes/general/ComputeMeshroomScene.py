@@ -86,7 +86,7 @@ def resolvedValue(attr: Attribute):
 def computeSceneCommand(node) -> str:
     """ Return the command computing or submitting the scene saved by a ComputeMeshroomScene node before being computed. """
     nodeDesc = node.nodeDesc
-    scenePath = shlex.quote(nodeDesc._computedScenePath(node))
+    scenePath = shlex.quote(node.outputScene.value)
 
     # The submit attributes are hidden when the scene is computed in a single process: ignore their value
     if node.submit.value and not nodeDesc.executeInSingleProcess:
@@ -145,11 +145,6 @@ class ComputeMeshroomScene(desc.CommandLineNode):
         except (KeyError, ValueError):
             return None
 
-    @staticmethod
-    def _computedScenePath(node) -> str:
-        """ Return the path where the scene is saved before being computed, with its cache folder next to it. """
-        return os.path.join(node.internalFolder, "scene.mg")
-
     def saveScene(self, node):
         """
         Save the scene to compute in the node's folder, so that the given scene file is left untouched, with the values
@@ -174,7 +169,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
         if not scene.canComputeLeaves:
             raise RuntimeError(f"The scene '{node.scene.value}' cannot be computed. Check for compatibility issues.")
 
-        scenePath = self._computedScenePath(node)
+        scenePath = node.outputScene.value
         os.makedirs(os.path.dirname(scenePath), exist_ok=True)
         scene.save(scenePath)
 
@@ -190,7 +185,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
         Set the exposed outputs to their values in the computed scene, whose cache folder is in the node's folder.
         They are saved with the other dynamic output values once the chunk is processed.
         """
-        scene = loadGraph(self._computedScenePath(node))
+        scene = loadGraph(node.outputScene.value)
         # Inline nodes are not computed with the scene: evaluate the ones read by its GraphOutput
         graphOutput = scene.findGraphOutputNode()
         if graphOutput:
@@ -274,6 +269,13 @@ class ComputeMeshroomScene(desc.CommandLineNode):
     ]
 
     outputs = [
+        desc.File(
+            name="outputScene",
+            label="Output Scene",
+            description="The scene saved with the values of the exposed inputs, then computed or submitted. "
+                        "Its cache folder is next to it.",
+            value="{nodeCacheFolder}/scene.mg",
+        ),
         desc.AnySet(
             name="outputs",
             label="Outputs",

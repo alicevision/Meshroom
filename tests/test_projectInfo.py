@@ -229,3 +229,30 @@ def test_recentProjectsKeepTheKnownEntries(tmp_path, recentProjects):
     recentProjects.setPaths([newPath, path], [path])
     DeferredThread.started.pop()()
     assert changes == [True, True, True]
+
+
+def test_recentProjectsRefresh(tmp_path, recentProjects, monkeypatch):
+    # Without the backdrop: the node types are not registered in the tests, so they are all computed
+    graph = {name: data for name, data in GRAPH.items() if data["nodeType"] != "Backdrop"}
+    computedPath = writeProject(tmp_path, graph, name="computed.mg")
+    for nodeType, uid in (("CameraInit", "u1"), ("FeatureExtraction", "u2")):
+        writeStatus(tmp_path, nodeType, uid, "0.status", "SUCCESS")
+    otherPath = writeProject(tmp_path, {"Node_1": {"nodeType": "Other", "uid": "u9"}}, name="other.mg")
+    recentProjects.setPaths([computedPath, otherPath])
+    # Ignored while the files are being read
+    recentProjects.refresh()
+    assert len(DeferredThread.started) == 1
+    DeferredThread.started.pop()()
+    assert recentProjects.projects[0]["info"]["status"] == ProjectStatus.COMPUTED
+
+    reads = []
+    readProjectFile = projectInfo.readProjectFile
+    monkeypatch.setattr(projectInfo, "readProjectFile", lambda path: reads.append(path) or readProjectFile(path))
+    # A computed project is not read again until its file is modified, the other ones always are
+    recentProjects.refresh()
+    DeferredThread.started.pop()()
+    assert reads == [otherPath]
+    os.utime(computedPath, (0, 0))
+    recentProjects.refresh()
+    DeferredThread.started.pop()()
+    assert reads == [otherPath, computedPath, otherPath]

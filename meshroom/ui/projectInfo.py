@@ -9,7 +9,7 @@ from enum import Enum
 from threading import Thread
 from typing import Callable, Dict, Iterable, List, Optional
 
-from PySide6.QtCore import QObject, Signal, Property
+from PySide6.QtCore import QObject, Signal, Slot, Property
 
 from meshroom.core import cacheFolderName, pluginManager
 from meshroom.core.desc import MrNodeType
@@ -266,20 +266,44 @@ class RecentProjects(QObject):
         if readPaths:
             self._readAsync(readPaths)
 
-    def _readAsync(self, paths: List[str]) -> int:
+    @Slot()
+    def refresh(self) -> None:
+        """ Read the recent project files again in a thread to update their computation status, thumbnail and info.
+
+        A computed project is read again only if it was modified since its last read: computing does not modify the
+        project file, so the other ones are always read again. Ignored while project files are being read.
+        """
+        if not self._requests:
+            self._readAsync([p["path"] for p in self._projects], skipComputed=True)
+
+    def _readAsync(self, paths: List[str], skipComputed: bool = False) -> int:
         """ Read the project files at `paths` in a thread, then update their entries with `_applyFiles`.
-        Return the id of the read request. """
+
+        Args:
+            paths: the project files to read.
+            skipComputed: whether to keep the info of the computed projects whose file was not modified since.
+
+        Returns:
+            int: the id of the read request.
+        """
         self._lastRequest += 1
         request = self._lastRequest
         for path in paths:
             self._requests[path] = request
+        computed = {p["path"]: {"status": p["status"], "info": p["info"]} for p in self._projects
+                    if skipComputed and p["info"].get("status") == ProjectStatus.COMPUTED}
 
         def read():
             files = {}
             for path in paths:
+                known = computed.get(path)
+                try:
+                    unchanged = known and int(os.path.getmtime(path) * 1000) == known["info"]["modified"]
+                except OSError:
+                    unchanged = False  # removed since its last read
                 # An unexpected error must not prevent the other projects from being updated
                 try:
-                    files[path] = readProjectFile(path)
+                    files[path] = known if unchanged else readProjectFile(path)
                 except Exception:
                     logging.exception(f"Could not read the project file {path}")
                     files[path] = {"status": FileStatus.ERROR.value, "info": {}}

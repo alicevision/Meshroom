@@ -129,6 +129,9 @@ Page {
         }
     }
 
+    // Read the recent projects again each time the homepage is shown, to show their current status
+    StackView.onActivated: MeshroomApp.recentProjects.refresh()
+
     background: Rectangle { color: palette.window }
 
     RowLayout {

@@ -274,7 +274,6 @@ class MeshroomApp(QApplication):
         # Initialize the list of recent project files
         self._recentProjectFiles = self._getRecentProjectFilesFromSettings()
         self._recentTemplateFiles = self._getRecentTemplateFilesFromSettings()
-        self._templateCategoryColors = templateInfo.loadCategoryColors()
         self._pipelineTemplates = templateInfo.PipelineTemplates(parent=self)
         # Flag set to True if, for all the project files in the list, thumbnails have been retrieved when they
         # are available. If set to False, then all the paths in the list are accurate, but some thumbnails might
@@ -433,16 +432,6 @@ class MeshroomApp(QApplication):
         self.engine.clearComponentCache()
         self.engine.collectGarbage()
         self.engine.deleteLater()
-
-    @Slot(result="QVariantList")
-    def templateCategories(self) -> list:
-        """ Return the categories offered for a template: the built-in ones, then those of the registered templates. """
-        return templateInfo.mergeCategories(self._templateCategoryColors.keys(), self._pipelineTemplates.usedCategories())
-
-    @Slot(str, result=str)
-    def templateCategoryColor(self, category: str) -> str:
-        """ Return the color of a template category: built-in if listed, otherwise hashed from its lower-case name. """
-        return templateInfo.categoryColor(category, self._templateCategoryColors)
 
     @Slot(str, result=str)
     def defaultTemplateLabel(self, key: str) -> str:
@@ -875,7 +864,7 @@ class MeshroomApp(QApplication):
     recentProjectFilesChanged = Signal()
     recentTemplateFilesChanged = Signal()
     recentImportedImagesFoldersChanged = Signal()
-    # The registered pipeline templates with their metadata (see templateInfo.PipelineTemplates)
+    # The registered pipeline templates with their metadata and categories (see templateInfo.PipelineTemplates)
     pipelineTemplates = Property(QObject, lambda self: self._pipelineTemplates, constant=True)
     recentProjectFiles = Property("QVariantList", lambda self: self._recentProjectFiles, notify=recentProjectFilesChanged)
     recentTemplateFiles = Property("QVariantList", lambda self: self._recentTemplateFiles, notify=recentTemplateFilesChanged)

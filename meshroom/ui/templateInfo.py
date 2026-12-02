@@ -4,6 +4,7 @@ colors, icons and labels.
 import colorsys
 import json
 import logging
+import math
 import os
 import re
 import zlib
@@ -30,6 +31,10 @@ DEFAULT_ICONS = (
 )
 # Fields edited by the Save As Template dialog; any other key of an existing templateInfo is kept
 EDITABLE_FIELDS = ("label", "category", "icon", "description")
+
+# Homepage pipeline list: rows shown per category before "Show remaining", and columns a category can take
+CATEGORY_MAX_ROWS = 6
+CATEGORY_MAX_SPAN = 2
 
 # Saturation and lightness of the hashed category colors
 HASH_SATURATION = 0.65
@@ -91,6 +96,109 @@ def mergeCategories(*categoryLists: Iterable[str]) -> List[str]:
     return list(merged.values())
 
 
+def groupByCategory(templates: Iterable[dict], builtinCategories: Iterable[str]) -> List[dict]:
+    """ Group the `templates` ({"name", "category", "color", ...}) by category, case-insensitively.
+
+    Categories are sorted with the `builtinCategories` first in their order (and spelling), then the others by name, and the
+    uncategorised templates last. Templates are sorted by "label" (or "name" without label).
+
+    Returns:
+        list: [{"name": category name ("" for uncategorised), "color": its color, "templates": [template, ...]}]
+    """
+    groups = {}
+    for template in templates:
+        category = (template.get("category") or "").strip()
+        groups.setdefault(category.lower(), {"name": category, "color": template.get("color", UNCATEGORIZED_COLOR),
+                                             "templates": []})["templates"].append(template)
+    builtinNames = [c.strip() for c in builtinCategories]
+    builtin = [c.lower() for c in builtinNames]
+    for key, group in groups.items():
+        if key in builtin:
+            group["name"] = builtinNames[builtin.index(key)]
+
+    def categoryKey(key):
+        if not key:
+            return (2, 0, "")
+        if key in builtin:
+            return (0, builtin.index(key), key)
+        return (1, 0, key)
+
+    result = [groups[key] for key in sorted(groups, key=categoryKey)]
+    for group in result:
+        group["templates"].sort(key=lambda t: (t.get("label") or t.get("name", "")).lower())
+    return result
+
+
+def layoutCategories(categories: Iterable[dict], columns: int, expanded: Iterable[str] = (),
+                     maxRows: int = CATEGORY_MAX_ROWS, maxSpan: int = CATEGORY_MAX_SPAN) -> List[List[dict]]:
+    """ Lay out the category groups of `groupByCategory` in rows of `columns` columns, so that the pipelines use the
+    width instead of making one tall column.
+
+    Each category asks for ceil(count / maxRows) columns (at most `maxSpan`), the categories are packed in order into rows,
+    and the free columns at the end of a row go to the category still hiding the most pipelines, else to the tallest one.
+    A category with more pipelines than `span * maxRows` shows one pipeline less, for a "Show remaining" item.
+    When categories are named in `expanded` (case-insensitive), only those are laid out, each on a whole row with all
+    their pipelines.
+
+    Returns:
+        list: rows of [{"name", "color", "count", "templates": templates shown, "remaining": pipelines not shown,
+              "span": columns, "rows": rows, "expanded": bool, "truncated": bool}]
+    """
+    columns = max(1, columns)
+    maxRows = max(2, maxRows)
+    expanded = {name.lower() for name in expanded}
+    if any(category["name"].lower() in expanded for category in categories):
+        categories = [category for category in categories if category["name"].lower() in expanded]
+    blocks = []
+    for category in categories:
+        count = len(category["templates"])
+        isExpanded = category["name"].lower() in expanded
+        span = columns if isExpanded else max(1, min(maxSpan, columns, math.ceil(count / maxRows)))
+        blocks.append({"category": category, "count": count, "span": span, "expanded": isExpanded})
+
+    rows, row, used = [], [], 0
+    for block in blocks:
+        if row and used + block["span"] > columns:
+            rows.append(row)
+            row, used = [], 0
+        row.append(block)
+        used += block["span"]
+    if row:
+        rows.append(row)
+
+    for row in rows:
+        free = columns - sum(block["span"] for block in row)
+        while free > 0:
+            growable = [b for b in row if not b["expanded"] and b["span"] < b["count"]]
+            if not growable:
+                break
+            # Most hidden pipelines first, then the tallest block
+            best = max(growable, key=lambda b: (b["count"] - b["span"] * maxRows, math.ceil(b["count"] / b["span"])))
+            best["span"] += 1
+            free -= 1
+
+    result = []
+    for row in rows:
+        resultRow = []
+        for block in row:
+            templates, count, span = block["category"]["templates"], block["count"], block["span"]
+            truncated = not block["expanded"] and count > span * maxRows
+            shown = templates[:span * maxRows - 1] if truncated else templates
+            resultRow.append({
+                "name": block["category"]["name"],
+                "color": block["category"]["color"],
+                "count": count,
+                "templates": shown,
+                "remaining": count - len(shown),
+                "span": span,
+                "rows": maxRows if truncated else max(1, math.ceil(count / span)),
+                "expanded": block["expanded"],
+                "truncated": truncated,
+            })
+        result.append(resultRow)
+    return result
+
+
 def defaultTemplateLabel(key: str) -> str:
     """ Return the label derived from the template key, split on capital letters (e.g. "panoramaHdr" -> "Panorama Hdr"). """
     if not key:
@@ -130,16 +238,23 @@ def searchIcons(query: str, names: Iterable[str] = MATERIAL_ICONS,
 
 
 class PipelineTemplates(QObject):
-    """ The registered pipeline templates with their metadata, exposed to QML.
+    """ The registered pipeline templates with their metadata and the colors of their categories, exposed to QML.
 
     The template files are read on first access only, then again on `reload`.
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, categoryColors: Optional[Dict[str, str]] = None):
+        """
+        Args:
+            parent: the parent QObject.
+            categoryColors: the built-in category colors, read from CATEGORY_COLORS_FILE if None.
+        """
         super().__init__(parent)
+        self._categoryColors = loadCategoryColors() if categoryColors is None else categoryColors
         self._templates = None
         self._names = []
         self._byKey = {}
+        self._groups = []
 
     def _readTemplates(self):
         """ Read the metadata of the registered templates, sorted by key. """
@@ -165,15 +280,18 @@ class PipelineTemplates(QObject):
                 "path": meshroom.core.pipelineTemplates[key],
                 "label": text("label") or name,
                 "category": text("category"),
+                "color": self.categoryColor(text("category")),
                 "icon": text("icon"),
                 "description": text("description"),
             })
         self._templates = templates
         self._names = [t["name"] for t in templates]
         self._byKey = {t["key"]: t for t in templates}
+        self._groups = groupByCategory(templates, self._categoryColors.keys())
 
     def _getTemplates(self) -> List[dict]:
-        """ Return the templates as {"name", "key", "path", "label", "category", "icon", "description"}, sorted by key.
+        """ Return the templates as {"name", "key", "path", "label", "category", "color", "icon", "description"},
+        sorted by key.
 
         The name is derived from the key, so it is unique; the label is the one of the template metadata, the name
         when it has none.
@@ -191,9 +309,26 @@ class PipelineTemplates(QObject):
         self._getTemplates()
         return self._byKey.get(key)
 
-    def usedCategories(self) -> List[str]:
-        """ Return the sorted categories of the templates, without the empty ones. """
-        return sorted({t["category"] for t in self._getTemplates() if t["category"]})
+    def _getCategoryGroups(self) -> List[dict]:
+        """ Return the templates grouped by category (see `groupByCategory`). """
+        self._getTemplates()
+        return self._groups
+
+    @Slot(str, result=str)
+    def categoryColor(self, category: str) -> str:
+        """ Return the color of a template category: built-in if listed, otherwise hashed from its lower-case name. """
+        return categoryColor(category, self._categoryColors)
+
+    @Slot(result="QVariantList")
+    def categories(self) -> List[str]:
+        """ Return the categories offered for a template: the built-in ones, then those of the templates by name. """
+        usedCategories = sorted(t["category"] for t in self._getTemplates())
+        return mergeCategories(self._categoryColors.keys(), usedCategories)
+
+    @Slot(int, "QVariantList", result="QVariantList")
+    def layoutCategories(self, columns: int, expanded: List[str]) -> List[List[dict]]:
+        """ Return the category groups laid out in rows of `columns` columns (see the `layoutCategories` function). """
+        return layoutCategories(self._getCategoryGroups(), columns, expanded)
 
     @Slot()
     def reload(self):
@@ -205,3 +340,5 @@ class PipelineTemplates(QObject):
     templatesChanged = Signal()
     templates = Property("QVariantList", _getTemplates, notify=templatesChanged)
     names = Property("QVariantList", _getNames, notify=templatesChanged)
+    # Templates grouped by category: [{"name", "color", "templates"}]
+    categoryGroups = Property("QVariantList", _getCategoryGroups, notify=templatesChanged)

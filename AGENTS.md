@@ -42,7 +42,8 @@ Where this map and the actual tree diverge, trust the tree — then update the m
 │   ├── submitters/             # Built-in render-farm submitters (drive meshroom_submit; e.g. localFarm)
 │   ├── ui/                     # User Interface layer (PySide6 / QML-based components)
 │   │   ├── qml/                # QML design layouts (GraphEditor, NodeEditor, 3D/2D Viewers, RTI Viewer)
-│   │   │   └── Docking/        # Dockable panels: DockManager, DockArea, DockGroup (tabs), DockPanel, DockWindow (floating)
+│   │   │   ├── Docking/        # Dockable panels: DockManager, DockArea, DockGroup (tabs), DockPanel, DockWindow (floating)
+│   │   │   └── Home/           # Homepage components too big for Homepage.qml: PipelineList (pipelines by category)
 │   │   ├── components/         # Qt helper components exposed to QML (scene3D, scriptEditor, clipboard, materialIcons, ...)
 │   │   └── ...                 # Python backends (app.py, graph.py, commands.py, scene.py) binding core to Qt
 │   ├── env.py                  # EnvVar registry: MESHROOM_PLUGINS_PATH / NODES_PATH / PIPELINE_TEMPLATES_PATH / LOCAL_PLUGINS, etc.

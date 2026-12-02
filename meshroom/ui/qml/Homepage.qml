@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Utils 1.0
 import MaterialIcons 2.2
 import Controls 1.0
+import Home 1.0
 
 Page {
     id: root
@@ -344,7 +345,7 @@ Page {
                         }
                         SectionTitle {
                             text: "New project"
-                            details: pipelinesListView.count + (pipelinesListView.count === 1 ? " pipeline" : " pipelines")
+                            details: pipelineList.pipelineCount + (pipelineList.pipelineCount === 1 ? " pipeline" : " pipelines")
                         }
                         Item { Layout.fillWidth: true }
                         BusyIndicator {
@@ -361,50 +362,13 @@ Page {
                         }
                     }
 
-                    ListView {
-                        id: pipelinesListView
+                    PipelineList {
+                        id: pipelineList
                         Layout.fillWidth: true
-                        // The list grows with its content: the page scrolls, not the list
-                        Layout.preferredHeight: contentHeight
-                        interactive: false
                         visible: root.pipelinesExpanded
-
-                        model: MeshroomApp.pipelineTemplates.templates
-
-                        delegate: Button {
-                            id: pipelineDelegate
-                            readonly property bool loading: root.loadingPipeline === modelData["path"]
-                            padding: 10
-                            width: pipelinesListView.width
-                            enabled: !root.isLoading || loading
-                            opacity: (!root.isLoading || loading) ? 1.0 : 0.4
-
-                            contentItem: RowLayout {
-                                Label {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignLeft
-                                    verticalAlignment: Text.AlignVCenter
-                                    text: modelData["name"]
-                                }
-                                BusyIndicator {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    running: pipelineDelegate.loading
-                                    visible: running
-                                }
-                            }
-
-                            // Highlight overlay shown when this pipeline is being loaded
-                            Rectangle {
-                                anchors.fill: parent
-                                color: "transparent"
-                                border.color: palette.highlight
-                                border.width: 2
-                                visible: pipelineDelegate.loading
-                            }
-
-                            onClicked: root.newProject(modelData["path"])
-                        }
+                        templates: MeshroomApp.pipelineTemplates
+                        loadingPath: root.loadingPipeline
+                        onPipelineSelected: function(path) { root.newProject(path) }
                     }
                 }
 

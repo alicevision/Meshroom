@@ -382,7 +382,7 @@ Page {
 
                         SectionTitle {
                             text: "Projects"
-                            details: MeshroomApp.recentProjectFiles.length + " total"
+                            details: MeshroomApp.recentProjects.projects.length + " total"
                         }
 
                         Item { Layout.fillWidth: true }
@@ -435,15 +435,10 @@ Page {
                         readonly property real cardWidth: width / columns - gap
 
                         cellWidth: width / columns
-                        // Thumbnail, borders and the project name
-                        cellHeight: Math.round((cardWidth - 2) * 3 / 4) + 2 + 34 + gap
+                        // Thumbnail, borders, the project name and its pipeline and date
+                        cellHeight: Math.round((cardWidth - 2) * 3 / 4) + 2 + 57 + gap
 
-                        model: {
-                            // Request latest thumbnail paths
-                            if (mainStack.currentItem instanceof Homepage)
-                                MeshroomApp.updateRecentProjectFilesThumbnails()
-                            return MeshroomApp.recentProjectFiles
-                        }
+                        model: MeshroomApp.recentProjects.projects
 
                         // Update grid item when corresponding thumbnail is computed
                         Connections {

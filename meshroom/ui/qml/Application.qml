@@ -771,7 +771,7 @@ Page {
                     implicitWidth: fullWidth
                     Repeater {
                         id: recentFilesMenuItems
-                        model: MeshroomApp.recentProjectFiles
+                        model: MeshroomApp.recentProjects.projects
                         MenuItem {
                             enabled: modelData["status"] != 0
 

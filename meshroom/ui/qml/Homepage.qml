@@ -421,14 +421,22 @@ Page {
                     GridView {
                         id: projectsGrid
                         Layout.fillWidth: true
+                        // Each cell holds a card and the gap on its right: the view is one gap wider than the
+                        // content, so that the cards of the last column end on its right edge
+                        Layout.rightMargin: -gap
                         // The grid grows with its content: the page scrolls, not the grid
                         Layout.preferredHeight: contentHeight
                         interactive: false
 
                         property int loadingIndex: -1
+                        readonly property int gap: 14
+                        // Columns of at least 214 px sharing the width
+                        readonly property int columns: Math.max(1, Math.floor(width / (214 + gap)))
+                        readonly property real cardWidth: width / columns - gap
 
-                        cellWidth: 195
-                        cellHeight: cellWidth
+                        cellWidth: width / columns
+                        // Thumbnail, borders and the project name
+                        cellHeight: Math.round((cardWidth - 2) * 3 / 4) + 2 + 34 + gap
 
                         model: {
                             // Request latest thumbnail paths
@@ -441,12 +449,12 @@ Page {
                         Connections {
                             target: ThumbnailCache
                             function onThumbnailCreated(imgSource, callerID) {
-                                let item = projectsGrid.itemAtIndex(callerID);  // item is an Image
+                                let item = projectsGrid.itemAtIndex(callerID)
                                 if (item && item.source === imgSource) {
                                     item.updateThumbnail()
                                     return
                                 }
-                                // fallback in case the Image cellID changed
+                                // fallback in case the item index changed
                                 for (let idx = 0; idx < projectsGrid.count; idx++) {
                                     item = projectsGrid.itemAtIndex(idx)
                                     if (item && item.source === imgSource) {
@@ -456,159 +464,16 @@ Page {
                             }
                         }
 
-                        delegate: Column {
-                            id: projectContent
+                        delegate: ProjectCard {
+                            width: projectsGrid.cardWidth
+                            height: projectsGrid.cellHeight - projectsGrid.gap
+                            project: modelData
+                            cardIndex: index
+                            loading: root.isLoading && index === projectsGrid.loadingIndex
+                            opacity: (!root.isLoading || loading) ? 1.0 : 0.4
 
-                            width: projectsGrid.cellWidth
-                            height: projectsGrid.cellHeight
-                            opacity: (!root.isLoading || index === projectsGrid.loadingIndex) ? 1.0 : 0.4
-
-                            property var source: modelData["thumbnail"] ? Filepath.stringToUrl(modelData["thumbnail"]) : ""
-                            property int retryCount: 0
-                            property bool thumbnailBusy: false
-
-                            function updateThumbnail() {
-                                thumbnail.source = ThumbnailCache.thumbnail(source, index)
-                            }
-
-                            onSourceChanged: {
-                                retryCount = 0
-                                thumbnailBusy = (source != "")
-                                updateThumbnail()
-                            }
-
-                            // Periodically retry loading the thumbnail until it is available or max retries is reached.
-                            Timer {
-                                id: retryTimer
-                                interval: 2000
-                                repeat: true
-                                running: projectsGrid.visible
-                                         && projectContent.source != ""
-                                         && thumbnail.status !== Image.Ready
-                                         && thumbnail.status !== Image.Error
-                                         && projectContent.retryCount < 15
-                                onTriggered: {
-                                    projectContent.retryCount++
-                                    if (projectContent.retryCount >= 15) {
-                                        projectContent.thumbnailBusy = false
-                                    } else {
-                                        projectContent.updateThumbnail()
-                                    }
-                                }
-                            }
-
-                            Button {
-                                id: projectDelegate
-                                height: projectsGrid.cellHeight * 0.95 - project.height
-                                width: projectsGrid.cellWidth * 0.9
-
-                                // Handle case where the file is missing
-                                property bool fileExists: modelData["status"] != 0
-                                opacity: fileExists ? 1.0 : 0.3
-
-                                ToolTip.visible: hovered
-                                ToolTip.text: modelData["path"]
-
-                                font.family: MaterialIcons.fontFamily
-                                font.pointSize: 24
-
-                                text: {
-                                    // The thumbnail exists but is empty, which means there was an error when generating it (e.g. missing file, unsupported format, etc.)
-                                    if (modelData["thumbnail"] && thumbnail.status === Image.Error)
-                                        return MaterialIcons.image_not_supported
-                                    // The thumbnail exists and is valid, no need to display an icon
-                                    if (modelData["thumbnail"])
-                                        return ""
-                                    // There is no image in the file, so no thumbnail to display
-                                    return MaterialIcons.description
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    hoverEnabled: true
-
-                                    onClicked: function(mouse) {
-                                        if (root.isLoading)
-                                            return
-                                        if (mouse.button === Qt.RightButton) {
-                                            projectContextMenu.x = mouse.x
-                                            projectContextMenu.y = mouse.y
-                                            projectContextMenu.open()
-                                            return
-                                        }
-                                        root.openProjectAt(index, modelData["path"])
-                                    }
-                                }
-
-                                Menu {
-                                    id: projectContextMenu
-
-                                    MenuItem {
-                                        enabled: projectDelegate.fileExists && !root.isLoading
-                                        text: "Open"
-                                        onTriggered: root.openProjectAt(index, modelData["path"])
-                                    }
-
-                                    MenuItem {
-                                        text: "Copy Path"
-                                        onTriggered: {
-                                            Clipboard.clear()
-                                            Clipboard.setText(modelData["path"])
-                                        }
-                                    }
-
-                                    MenuItem {
-                                        text: "Delete"
-                                        onTriggered: {
-                                            MeshroomApp.removeRecentProjectFile(modelData["path"])
-                                        }
-                                    }
-                                }
-
-                                Image {
-                                    id: thumbnail
-                                    visible: modelData["thumbnail"]
-                                    cache: false
-                                    asynchronous: true
-
-                                    fillMode: Image.PreserveAspectCrop
-
-                                    width: projectDelegate.width
-                                    height: projectDelegate.height
-
-                                    onStatusChanged: {
-                                        if (status === Image.Ready || status === Image.Error) {
-                                            projectContent.thumbnailBusy = false
-                                        }
-                                    }
-                                }
-
-                                BusyIndicator {
-                                    anchors.centerIn: parent
-                                    running: (projectsGrid.visible && projectContent.thumbnailBusy) || (root.isLoading && index === projectsGrid.loadingIndex)
-                                    visible: running
-                                }
-
-                                // Highlight overlay shown when this project is being loaded
-                                Rectangle {
-                                    anchors.fill: parent
-                                    color: "transparent"
-                                    border.color: palette.highlight
-                                    border.width: 2
-                                    visible: root.isLoading && index === projectsGrid.loadingIndex
-                                }
-                            }
-                            Label {
-                                id: project
-                                anchors.horizontalCenter: projectDelegate.horizontalCenter
-                                horizontalAlignment: Text.AlignHCenter
-                                width: projectDelegate.width
-                                elide: Text.ElideMiddle
-                                text: Filepath.basename(modelData["path"])
-                                maximumLineCount: 1
-                                font.pointSize: 10
-                            }
+                            onOpenRequested: root.openProjectAt(index, modelData["path"])
+                            onRemoveRequested: MeshroomApp.removeRecentProjectFile(modelData["path"])
                         }
                     }
                 }

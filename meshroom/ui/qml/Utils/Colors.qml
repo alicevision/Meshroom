@@ -24,6 +24,7 @@ QtObject {
     readonly property color lightgrey: "#999999"
     readonly property color warning: "#FF9800"
     readonly property color darkpurple: "#5c4885"
+    readonly property color meshroomBlue: "#0071BC"  // background of the animated logo
 
     readonly property var statusColors: {
         "NONE": "transparent",

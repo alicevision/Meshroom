@@ -545,18 +545,12 @@ RowLayout {
                 // Dimmed but still editable with the automatic value: setting a value leaves the automatic mode
                 opacity: root.isAutoValue ? 0.5 : 1.0
                 onEditingFinished: (hasExprError, evaluatedValue, text, displayValue) => {
-                    if (!hasExprError) {
+                    if (!hasExprError)
                         setTextFieldAttribute(evaluatedValue)
-                        // Restore binding
-                        text = Qt.binding(function() { return String(displayValue); })
-                    }
                 }
                 onAccepted: (hasExprError, evaluatedValue, text, displayValue) => {
-                    if (!hasExprError) {
+                    if (!hasExprError)
                         setTextFieldAttribute(evaluatedValue)
-                        // Restore binding
-                        text = Qt.binding(function() { return String(displayValue); })
-                    }
                 }
                 Component.onDestruction: (activeFocus, hasExprError, displayValue) =>  {
                     if (activeFocus) {

@@ -5,7 +5,18 @@ import pytest
 
 # projectInfo imports PySide6 (Qt model): skip when it is not available
 projectInfo = pytest.importorskip("meshroom.ui.projectInfo", exc_type=ImportError)
+from meshroom.core import cacheFolderName  # noqa: E402
+
 FileStatus = projectInfo.FileStatus
+ProjectStatus = projectInfo.ProjectStatus
+
+
+def isComputable(nodeType):
+    return nodeType != "Backdrop"
+
+
+def readProjectInfo(path):
+    return projectInfo.readProjectInfo(path, isComputable)
 
 
 def writeProject(folder, graph, header=None, name="project.mg"):
@@ -15,20 +26,114 @@ def writeProject(folder, graph, header=None, name="project.mg"):
     return path
 
 
+def writeStatus(folder, nodeType, uid, fileName, status, execMode="LOCAL"):
+    nodeFolder = os.path.join(folder, cacheFolderName, nodeType, uid)
+    os.makedirs(nodeFolder, exist_ok=True)
+    with open(os.path.join(nodeFolder, fileName), "w") as file:
+        json.dump({"status": status, "execMode": execMode}, file)
+
+
 GRAPH = {
     "CameraInit_1": {"nodeType": "CameraInit", "uid": "u1",
                      "inputs": {"viewpoints": [{"path": "/img/a.jpg"}, {"path": "/img/b.jpg"}]}},
     "FeatureExtraction_1": {"nodeType": "FeatureExtraction", "uid": "u2"},
+    "Backdrop_1": {"nodeType": "Backdrop", "uid": "u3"},
 }
 
 
 def test_readProjectInfo(tmp_path):
     path = writeProject(tmp_path, GRAPH, {"sourceTemplate": {"name": "photogrammetry", "plugin": "AliceVision"}})
-    info = projectInfo.readProjectInfo(path)
+    info = readProjectInfo(path)
     assert info["sourceTemplate"] == {"name": "photogrammetry", "plugin": "AliceVision"}
     assert info["imageCount"] == 2
     assert info["thumbnail"] == "/img/a.jpg"
     assert info["modified"] > 0
+    assert info["status"] == ProjectStatus.NOT_COMPUTED
+    # The backdrop is not computed
+    assert (info["computedNodes"], info["totalNodes"]) == (0, 2)
+
+
+def test_projectInfoStatuses(tmp_path):
+    path = writeProject(tmp_path, GRAPH)
+    writeStatus(tmp_path, "CameraInit", "u1", "0.status", "SUCCESS")
+    info = readProjectInfo(path)
+    assert info["status"] == ProjectStatus.PARTIAL
+    assert info["computedNodes"] == 1
+
+    # 1 chunk out of 2 done on the running node
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "0.status", "SUCCESS")
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "1.status", "RUNNING", "EXTERN")
+    info = readProjectInfo(path)
+    assert info["status"] == ProjectStatus.RUNNING
+    assert info["onFarm"]
+    assert info["progress"] == 2 / 3
+
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "1.status", "ERROR")
+    info = readProjectInfo(path)
+    assert info["status"] == ProjectStatus.FAILED
+    assert info["failedNode"] == "FeatureExtraction_1"
+
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "1.status", "SUCCESS")
+    info = readProjectInfo(path)
+    assert info["status"] == ProjectStatus.COMPUTED
+    assert info["progress"] == 1.0
+
+
+def test_projectInfoLegacyUids(tmp_path):
+    # Files older than version 2.0 store the uid as "uids": {"0": uid}
+    path = writeProject(tmp_path, {"CameraInit_1": {"nodeType": "CameraInit", "uids": {"0": "u1"}}})
+    writeStatus(tmp_path, "CameraInit", "u1", "status", "SUCCESS")
+    info = readProjectInfo(path)
+    assert info["status"] == ProjectStatus.COMPUTED
+    assert (info["computedNodes"], info["totalNodes"]) == (1, 1)
+
+
+def test_projectInfoSubmittedWithoutChunks(tmp_path):
+    # A node submitted to a farm has a node status file but no chunk status file yet
+    path = writeProject(tmp_path, GRAPH)
+    writeStatus(tmp_path, "CameraInit", "u1", "nodeStatus", "SUBMITTED", "EXTERN")
+    info = readProjectInfo(path)
+    assert info["status"] == ProjectStatus.SCHEDULED
+    assert info["onFarm"]
+
+
+def test_projectInfoExplicitCacheDir(tmp_path):
+    cacheDir = tmp_path / "otherCache"
+    path = writeProject(tmp_path, GRAPH, {"cacheDir": {"absoluteCacheDir": str(cacheDir), "relativeCacheDir": "otherCache"}})
+    for nodeType, uid in (("CameraInit", "u1"), ("FeatureExtraction", "u2")):
+        os.makedirs(cacheDir / nodeType / uid)
+        with open(cacheDir / nodeType / uid / "status", "w") as file:
+            json.dump({"status": "SUCCESS"}, file)
+    assert readProjectInfo(path)["status"] == ProjectStatus.COMPUTED
+
+
+def test_projectInfoRunningChunkOutranksStoppedChunk(tmp_path):
+    path = writeProject(tmp_path, GRAPH)
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "0.status", "STOPPED")
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "1.status", "RUNNING")
+    assert readProjectInfo(path)["status"] == ProjectStatus.RUNNING
+
+
+def test_projectInfoPrefixedStatusOutranksLegacyStatus(tmp_path):
+    path = writeProject(tmp_path, GRAPH)
+    writeStatus(tmp_path, "CameraInit", "u1", "0.status", "SUCCESS")
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "status", "ERROR")
+    writeStatus(tmp_path, "FeatureExtraction", "u2", "0.status", "SUCCESS")
+    assert readProjectInfo(path)["status"] == ProjectStatus.COMPUTED
+
+
+def test_projectInfoUnexpectedStatusContent(tmp_path):
+    # Nodes and status files of unexpected types are skipped
+    graph = {
+        "Broken_2": {"nodeType": 3, "uid": ["u"], "inputs": "x"},
+        "Images_1": {"nodeType": "OtherInit", "uid": "u1"},
+    }
+    path = writeProject(tmp_path, graph)
+    nodeFolder = tmp_path / cacheFolderName / "OtherInit" / "u1"
+    os.makedirs(nodeFolder)
+    (nodeFolder / "0.status").write_text("[]")
+    info = readProjectInfo(path)
+    assert (info["status"], info["totalNodes"]) == (ProjectStatus.NOT_COMPUTED, 1)
 
 
 def test_readProjectFileStatuses(tmp_path):
@@ -43,6 +148,11 @@ def test_readProjectFileStatuses(tmp_path):
     result = projectInfo.readProjectFile(path)
     assert result["status"] == FileStatus.EXISTS.value
     assert (result["info"]["imageCount"], result["info"]["thumbnail"]) == (1, "")
+
+
+def test_unknownNodeTypesAreComputable():
+    # A node type of a missing plugin may be computed: it is counted
+    assert projectInfo.isComputableNodeType("UnknownNodeTypeOfAMissingPlugin")
 
 
 class DeferredThread:

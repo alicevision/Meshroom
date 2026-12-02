@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 
 import MaterialIcons 2.2
 import Utils 1.0
 
 /**
- * Card of a recent project on the homepage: 4:3 thumbnail with the image count, then the project name and the
- * pipeline it was created from with its modification date.
+ * Card of a recent project on the homepage: 4:3 thumbnail with the image count, computed nodes, status
+ * and progress, then the project name and the pipeline it was created from with its modification date.
  */
 
 Item {
@@ -24,6 +25,8 @@ Item {
     // FileStatus: MISSING is 0, ERROR is 2
     readonly property bool fileExists: project["status"] !== 0
     readonly property bool readable: project["status"] !== 2
+    // Computation status (projectInfo.ProjectStatus), "missing" or "unknown" for the files that cannot be read
+    readonly property string status: !fileExists ? "missing" : !readable ? "unknown" : (info["status"] || "unknown")
 
     property url source: project["thumbnail"] && fileExists ? Filepath.stringToUrl(project["thumbnail"]) : ""
     property int retryCount: 0
@@ -31,6 +34,26 @@ Item {
 
     signal openRequested()
     signal removeRequested()
+
+    readonly property var statusLabels: {
+        "notComputed": "Not computed",
+        "partial": "Partially computed",
+        "computed": "Computed",
+        "scheduled": "Scheduled",
+        "running": "Running",
+        "failed": "Failed",
+        "unknown": "Unreadable file",
+        "missing": "File missing"
+    }
+
+    // Status shown on the thumbnail, with the progress of a running computation
+    function statusText() {
+        if (status === "running")
+            return (info["onFarm"] ? "On farm" : "Running") + " · " + Math.floor(info["progress"] * 100) + "%"
+        if (status === "scheduled" && info["onFarm"])
+            return "Scheduled · Farm"
+        return statusLabels[status]
+    }
 
     // Modification date: "Today, 10:42", "Yesterday", "Oct 14" or "Oct 14, 2025"
     function dateText(ms) {
@@ -52,6 +75,10 @@ Item {
             return "File not found"
         if (!readable)
             return "Cannot read the file"
+        if (status === "failed" && info["failedNode"])
+            return "Failed at " + info["failedNode"]
+        if (info["totalNodes"] === 0)
+            return "Empty graph"
         return info["imageCount"] ? "No preview" : "No images yet"
     }
 
@@ -65,11 +92,16 @@ Item {
         updateThumbnail()
     }
 
-    // Chip drawn over the thumbnail, with an icon: dark in both palettes
+    // Chip drawn over the thumbnail, with an icon or a status dot: dark in both palettes
     component Badge: Rectangle {
         id: badge
         property alias text: badgeLabel.text
         property string iconText: ""
+        // Color of the status dot, no dot if empty
+        property string dotColor: ""
+        property bool dotHalf: false
+        property bool dotPulse: false
+        property bool bold: false
 
         implicitWidth: badgeRow.implicitWidth + 15
         implicitHeight: badgeRow.implicitHeight + 6
@@ -92,10 +124,35 @@ Item {
                 font.pixelSize: 12
                 color: "white"
             }
+            Rectangle {
+                visible: badge.dotColor !== ""
+                implicitWidth: 7
+                implicitHeight: 7
+                radius: 3.5
+                color: badge.dotHalf ? "transparent" : badge.dotColor
+                border.color: badge.dotColor
+                border.width: badge.dotHalf ? 1.5 : 0
+                // Left half filled for the partial status
+                Rectangle {
+                    visible: badge.dotHalf
+                    width: parent.width / 2
+                    height: parent.height
+                    radius: parent.radius
+                    color: badge.dotColor
+                }
+                SequentialAnimation on opacity {
+                    running: badge.dotPulse
+                    loops: Animation.Infinite
+                    alwaysRunToEnd: true
+                    NumberAnimation { to: 0.3; duration: 600 }
+                    NumberAnimation { to: 1.0; duration: 600 }
+                }
+            }
             Label {
                 id: badgeLabel
                 Layout.fillWidth: true
                 font.pixelSize: 11
+                font.weight: badge.bold ? Font.DemiBold : Font.Normal
                 color: "white"
                 elide: Text.ElideRight
             }
@@ -139,11 +196,13 @@ Item {
             color: palette.base
 
             readonly property bool hasThumbnail: root.source != "" && thumbnail.status === Image.Ready
+            // The thumbnail is grey and darker until the project is computed
+            readonly property bool dimmed: root.status !== "computed"
 
             Image {
                 id: thumbnail
                 anchors.fill: parent
-                visible: preview.hasThumbnail
+                visible: preview.hasThumbnail && !preview.dimmed
                 cache: false
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
@@ -151,6 +210,19 @@ Item {
                     if (status === Image.Ready || status === Image.Error)
                         root.thumbnailBusy = false
                 }
+            }
+            MultiEffect {
+                anchors.fill: parent
+                source: thumbnail
+                visible: preview.hasThumbnail && preview.dimmed
+                saturation: -0.85
+            }
+            // Halves the brightness (MultiEffect.brightness shifts the colors instead of scaling them)
+            Rectangle {
+                anchors.fill: parent
+                visible: preview.hasThumbnail && preview.dimmed
+                color: "black"
+                opacity: 0.5
             }
 
             // Placeholder when there is no thumbnail to show
@@ -182,14 +254,53 @@ Item {
                 visible: running
             }
 
-            // Top left: image count
-            Badge {
+            // Top left: image count and computed nodes
+            Column {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: 8
-                visible: root.info["imageCount"] > 0
-                iconText: MaterialIcons.image
-                text: root.info["imageCount"] + (root.info["imageCount"] === 1 ? " image" : " images")
+                spacing: 4
+
+                Badge {
+                    visible: root.info["imageCount"] > 0
+                    iconText: MaterialIcons.image
+                    text: root.info["imageCount"] + (root.info["imageCount"] === 1 ? " image" : " images")
+                }
+                Badge {
+                    visible: root.info["computedNodes"] > 0
+                    iconText: MaterialIcons.account_tree
+                    text: root.info["computedNodes"] + "/" + root.info["totalNodes"] + " nodes"
+                }
+            }
+
+            // Bottom left: status
+            Badge {
+                visible: !root.reading
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.bottomMargin: 9
+                width: Math.min(implicitWidth, parent.width - 16)
+                bold: true
+                dotColor: Colors.projectStatusColors[root.status]
+                dotHalf: root.status === "partial"
+                dotPulse: root.status === "running"
+                text: root.statusText()
+            }
+
+            // Bottom edge: progress of a running computation
+            Rectangle {
+                visible: root.status === "running"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 3
+                color: Qt.rgba(0, 0, 0, 0.55)
+                Rectangle {
+                    height: parent.height
+                    width: parent.width * (root.info["progress"] || 0)
+                    color: Colors.projectStatusColors["running"]
+                }
             }
         }
 

@@ -26,6 +26,19 @@ QtObject {
     readonly property color darkpurple: "#5c4885"
     readonly property color meshroomBlue: "#0071BC"  // background of the animated logo
 
+    // Statuses of a project file on the homepage (see projectInfo.ProjectStatus, "unknown" and "missing" for the files
+    // that cannot be read or are not on disk anymore)
+    readonly property var projectStatusColors: {
+        "notComputed": "#B4B6BB",
+        "partial": "#F2C94C",
+        "computed": "#6CC070",
+        "scheduled": "#5AA9F0",
+        "running": "#F2C94C",
+        "failed": "#FF7B72",
+        "unknown": "#B4B6BB",
+        "missing": "#A3A5AA"
+    }
+
     readonly property var statusColors: {
         "NONE": "transparent",
         "SUBMITTED": cyan,

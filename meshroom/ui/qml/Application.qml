@@ -207,7 +207,7 @@ Page {
                 return
             }
             _currentScene.saveAsTemplate(fileUrl, info)
-            MeshroomApp.reloadTemplateList()
+            MeshroomApp.pipelineTemplates.reload()
         }
     }
 
@@ -720,7 +720,7 @@ Page {
                     implicitWidth: fullWidth
                     Repeater {
                         id: newPipelineMenuItems
-                        model: MeshroomApp.pipelineTemplateFiles
+                        model: MeshroomApp.pipelineTemplates.templates
                         MenuItem {
                             onTriggered: ensureSaved(function() {
                                 _currentScene.new(modelData["key"])

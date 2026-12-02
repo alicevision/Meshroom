@@ -1,6 +1,5 @@
-""" Presentation of the pipeline templates metadata (header "templateInfo"): category colors, icons and labels.
-
-Qt-free so that it can be unit tested without a UI.
+""" Pipeline templates for the UI: the registered templates with their metadata (header "templateInfo"), category
+colors, icons and labels.
 """
 import colorsys
 import json
@@ -10,6 +9,10 @@ import re
 import zlib
 from typing import Dict, Iterable, List, Optional
 
+from PySide6.QtCore import QObject, Signal, Slot, Property
+
+import meshroom.core
+from meshroom.core.graphIO import getTemplateInfo
 from meshroom.env import meshroomFolder
 from meshroom.ui.components.materialIcons import readMaterialIcons
 
@@ -124,3 +127,81 @@ def searchIcons(query: str, names: Iterable[str] = MATERIAL_ICONS,
         return [name for name in defaults if name in available]
     matches = [name for name in names if all(word in name.lower().replace("_", " ") for word in words)]
     return sorted(matches, key=lambda name: not name.lower().replace("_", " ").lstrip(" ").startswith(query))
+
+
+class PipelineTemplates(QObject):
+    """ The registered pipeline templates with their metadata, exposed to QML.
+
+    The template files are read on first access only, then again on `reload`.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._templates = None
+        self._names = []
+        self._byKey = {}
+
+    def _readTemplates(self):
+        """ Read the metadata of the registered templates, sorted by key. """
+        templates = []
+        for key in sorted(meshroom.core.pipelineTemplates.keys()):
+            # A broken template file must not prevent the application from starting
+            try:
+                info = getTemplateInfo(key)
+            except Exception as e:
+                logging.warning(f"Could not read the metadata of the template '{key}': {e}")
+                info = {}
+
+            def text(field):
+                # Template headers can be edited by hand: ignore values that are not text
+                value = info.get(field)
+                return value.strip() if isinstance(value, str) else ""
+
+            # e.g: the template "panoramaHdr" is named "Panorama Hdr"
+            name = defaultTemplateLabel(key)
+            templates.append({
+                "name": name,
+                "key": key,
+                "path": meshroom.core.pipelineTemplates[key],
+                "label": text("label") or name,
+                "category": text("category"),
+                "icon": text("icon"),
+                "description": text("description"),
+            })
+        self._templates = templates
+        self._names = [t["name"] for t in templates]
+        self._byKey = {t["key"]: t for t in templates}
+
+    def _getTemplates(self) -> List[dict]:
+        """ Return the templates as {"name", "key", "path", "label", "category", "icon", "description"}, sorted by key.
+
+        The name is derived from the key, so it is unique; the label is the one of the template metadata, the name
+        when it has none.
+        """
+        if self._templates is None:
+            self._readTemplates()
+        return self._templates
+
+    def _getNames(self) -> List[str]:
+        self._getTemplates()
+        return self._names
+
+    def template(self, key: str) -> Optional[dict]:
+        """ Return the template registered as `key`, None if there is none. """
+        self._getTemplates()
+        return self._byKey.get(key)
+
+    def usedCategories(self) -> List[str]:
+        """ Return the sorted categories of the templates, without the empty ones. """
+        return sorted({t["category"] for t in self._getTemplates() if t["category"]})
+
+    @Slot()
+    def reload(self):
+        """ Register the templates again and read their metadata on next access. """
+        meshroom.core.initPipelines()
+        self._templates = None
+        self.templatesChanged.emit()
+
+    templatesChanged = Signal()
+    templates = Property("QVariantList", _getTemplates, notify=templatesChanged)
+    names = Property("QVariantList", _getNames, notify=templatesChanged)

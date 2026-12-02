@@ -7,7 +7,7 @@ from enum import Enum
 
 from PySide6 import __version__ as PySideVersion
 from PySide6 import QtCore
-from PySide6.QtCore import QUrl, QJsonValue, qInstallMessageHandler, QtMsgType, QSettings, QProcess
+from PySide6.QtCore import QObject, QUrl, QJsonValue, qInstallMessageHandler, QtMsgType, QSettings, QProcess
 from PySide6.QtGui import QIcon
 from PySide6.QtQml import QQmlDebuggingEnabler
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QApplication
 import meshroom
 from meshroom.core import pluginManager
 from meshroom.core.desc import NodeVersionTypeEnum
-from meshroom.core.graphIO import getTemplateInfo
 from meshroom.core.plugins.local.taskQueue import PluginTaskQueue
 from meshroom.core.submitter import BaseSubmitter
 from meshroom.core.taskManager import TaskManager
@@ -276,6 +275,7 @@ class MeshroomApp(QApplication):
         self._recentProjectFiles = self._getRecentProjectFilesFromSettings()
         self._recentTemplateFiles = self._getRecentTemplateFilesFromSettings()
         self._templateCategoryColors = templateInfo.loadCategoryColors()
+        self._pipelineTemplates = templateInfo.PipelineTemplates(parent=self)
         # Flag set to True if, for all the project files in the list, thumbnails have been retrieved when they
         # are available. If set to False, then all the paths in the list are accurate, but some thumbnails might
         # be retrievable
@@ -434,40 +434,10 @@ class MeshroomApp(QApplication):
         self.engine.collectGarbage()
         self.engine.deleteLater()
 
-    def _pipelineTemplateFiles(self):
-        templates = []
-        for key in sorted(meshroom.core.pipelineTemplates.keys()):
-            # Use uppercase letters in the names as separators to format the templates' name nicely
-            # e.g: the template "panoramaHdr" will be shown as "Panorama Hdr" in the menu
-            name = templateInfo.defaultTemplateLabel(key)
-            variant = {"name": name, "key": key, "path": meshroom.core.pipelineTemplates[key]}
-            templates.append(variant)
-        return templates
-
-    def _pipelineTemplateNames(self):
-        return [p["name"] for p in self.pipelineTemplateFiles]
-
-    @Slot()
-    def reloadTemplateList(self):
-        meshroom.core.initPipelines()
-        self.pipelineTemplateFilesChanged.emit()
-
     @Slot(result="QVariantList")
     def templateCategories(self) -> list:
-        """ Return the categories offered for a template: the built-in ones, then those of the registered templates.
-
-        Each registered template file is read, so this is only called when the Save As Template dialog opens.
-        """
-        categories = []
-        for key in meshroom.core.pipelineTemplates:
-            try:
-                categories.append(getTemplateInfo(key).get("category"))
-            except ValueError as e:
-                # Template headers can be edited by hand: report the invalid ones, without their category
-                self.showMessage(str(e), "error")
-        # Ignore categories that are not text
-        usedCategories = sorted(c for c in categories if isinstance(c, str))
-        return templateInfo.mergeCategories(self._templateCategoryColors.keys(), usedCategories)
+        """ Return the categories offered for a template: the built-in ones, then those of the registered templates. """
+        return templateInfo.mergeCategories(self._templateCategoryColors.keys(), self._pipelineTemplates.usedCategories())
 
     @Slot(str, result=str)
     def templateCategoryColor(self, category: str) -> str:
@@ -902,12 +872,11 @@ class MeshroomApp(QApplication):
 
     changelogModel = Property("QVariantList", _changelogModel, constant=True)
     licensesModel = Property("QVariantList", _licensesModel, constant=True)
-    pipelineTemplateFilesChanged = Signal()
     recentProjectFilesChanged = Signal()
     recentTemplateFilesChanged = Signal()
     recentImportedImagesFoldersChanged = Signal()
-    pipelineTemplateFiles = Property("QVariantList", _pipelineTemplateFiles, notify=pipelineTemplateFilesChanged)
-    pipelineTemplateNames = Property("QVariantList", _pipelineTemplateNames, notify=pipelineTemplateFilesChanged)
+    # The registered pipeline templates with their metadata (see templateInfo.PipelineTemplates)
+    pipelineTemplates = Property(QObject, lambda self: self._pipelineTemplates, constant=True)
     recentProjectFiles = Property("QVariantList", lambda self: self._recentProjectFiles, notify=recentProjectFilesChanged)
     recentTemplateFiles = Property("QVariantList", lambda self: self._recentTemplateFiles, notify=recentTemplateFilesChanged)
     recentImportedImagesFolders = Property("QVariantList", _recentImportedImagesFolders, notify=recentImportedImagesFoldersChanged)

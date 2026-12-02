@@ -227,7 +227,7 @@ Item {
         Menu {
             id: newNodeMenu
             property point spawnPosition
-            property variant menuKeys: Object.keys(root.nodeTypesModel).concat(Object.values(MeshroomApp.pipelineTemplateNames))
+            property variant menuKeys: Object.keys(root.nodeTypesModel).concat(MeshroomApp.pipelineTemplates.names)
 
             function createNode(nodeType) {
                 // "nodeType" might be a pipeline (artificially added in the "Pipelines" category) instead of a node
@@ -242,8 +242,8 @@ Item {
             }
 
             function importPipeline(pipeline) {
-                if (MeshroomApp.pipelineTemplateNames.includes(pipeline)) {
-                    var url = MeshroomApp.pipelineTemplateFiles[MeshroomApp.pipelineTemplateNames.indexOf(pipeline)]["path"]
+                if (MeshroomApp.pipelineTemplates.names.includes(pipeline)) {
+                    var url = MeshroomApp.pipelineTemplates.templates[MeshroomApp.pipelineTemplates.names.indexOf(pipeline)]["path"]
                     var nodes = uigraph.importProject(Filepath.stringToUrl(url), spawnPosition)
                     uigraph.selectedNode = nodes[0]
                     uigraph.selectNodes(nodes)
@@ -289,9 +289,9 @@ Item {
                 }
 
                 // Add a "Pipelines" category, filled with the list of templates to create pipelines from the menu
-                if (MeshroomApp.pipelineTemplateNames.length > 0) {
+                if (MeshroomApp.pipelineTemplates.names.length > 0) {
                     let pipelines = getSubCategory(tree, "Pipelines")
-                    pipelines.items = pipelines.items.concat(MeshroomApp.pipelineTemplateNames)
+                    pipelines.items = pipelines.items.concat(MeshroomApp.pipelineTemplates.names)
                 }
 
                 return tree

@@ -63,43 +63,31 @@ TextField {
         exprTextChanged = false
     }
 
-    // onAccepted and onEditingFinished will break the bindings to text
-    // so if used on fields that needs to be driven by sliders or other qml element,
-    // the binding needs to be restored
-    // No need to restore the binding if the expression has an error because we do not break it
-
-    onAccepted: {
-        if (exprTextChanged)
-        {
-            updateExpression()
-            if (!hasExprError && !isNaN(evaluatedValue)) {
-                // Commit the result value to the text field
-                if (isInt)
-                    root.text = Number(evaluatedValue).toFixed(0)
-                else
-                    root.text = Number(evaluatedValue)
-            }
+    function commitExpression() {
+        // Evaluate the text even without a pending edit: the users of the field commit evaluatedValue,
+        // which must match the displayed text, possibly changed by a binding since the last edit
+        var edited = exprTextChanged
+        updateExpression()
+        // Only replace the text with its result after a valid edit: assigning it breaks its binding,
+        // which the fields driven by other elements (e.g. sliders) must then restore
+        if (edited && !hasExprError && !isNaN(evaluatedValue)) {
+            if (isInt)
+                root.text = Number(evaluatedValue).toFixed(0)
+            else
+                root.text = Number(evaluatedValue)
         }
     }
 
-    onEditingFinished: {
-        if (exprTextChanged)
-        {
-            updateExpression()
-            if (!hasExprError && !isNaN(evaluatedValue)) {
-                if (isInt)
-                    root.text = Number(evaluatedValue).toFixed(0)
-                else
-                    root.text = Number(evaluatedValue)
-            }
-        }
-    }
+    onAccepted: commitExpression()
+
+    onEditingFinished: commitExpression()
 
     onTextChanged: {
-        if (!activeFocus && exprTextChanged) {
-            refreshStatus()
-        } else {
+        // Only user edits are pending: text set by bindings must not be committed again on destruction
+        if (activeFocus) {
             exprTextChanged = true
+        } else if (exprTextChanged) {
+            refreshStatus()
         }
     }
 

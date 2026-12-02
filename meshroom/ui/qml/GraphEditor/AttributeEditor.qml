@@ -24,6 +24,7 @@ ListView {
     signal inAttributeClicked(var srcItem, var mouse, var inAttributes)
     signal outAttributeClicked(var srcItem, var mouse, var outAttributes)
     signal showInViewer(var attribute)
+    signal tableRequested(var attribute)
 
     implicitHeight: contentHeight
 
@@ -95,6 +96,10 @@ ListView {
                     onEditAnySetAttributeRequested: function(attr) {
                         root.editedAnySetCreationMode = false
                         root.editedAnySetAttribute = attr
+                    }
+
+                    onTableRequested: function(attr) {
+                        root.tableRequested(attr)
                     }
                 }
 

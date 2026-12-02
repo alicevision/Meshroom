@@ -13,7 +13,22 @@ Page {
     property bool isLoading: false
     // Path of the pipeline being loaded ("" for an empty project), undefined when none
     property var loadingPipeline: undefined
+    // Index of the selected filter in projectFilters
+    property int projectFilter: 0
+
+    // Status filters of the project list (see projectInfo.ProjectStatus): the empty one shows all the projects
+    readonly property var projectFilters: [
+        { "label": "All projects", "icon": "grid_view", "statuses": [] },
+        { "label": "Running or scheduled", "icon": "refresh", "statuses": ["running", "scheduled"] },
+        { "label": "Computed", "icon": "check_circle_outline", "statuses": ["computed"] },
+        { "label": "Not computed or partial", "icon": "radio_button_unchecked", "statuses": ["notComputed", "partial"] },
+        { "label": "Failed", "icon": "error_outline", "statuses": ["failed"] }
+    ]
     property bool pipelinesExpanded: true
+
+    function projectMatches(project, filter) {
+        return filter["statuses"].length === 0 || filter["statuses"].indexOf(project["info"]["status"]) >= 0
+    }
 
     // Bordered button with an icon and a label: "Empty project", "Open..."
     component HomeButton: Button {
@@ -385,6 +400,64 @@ Page {
                             details: MeshroomApp.recentProjects.projects.length + " total"
                         }
 
+                        // Segmented control filtering the projects by status, with the number of projects of each filter
+                        Rectangle {
+                            implicitWidth: filtersRow.implicitWidth + 4
+                            implicitHeight: filtersRow.implicitHeight + 4
+                            radius: 6
+                            color: Qt.darker(palette.window, 1.15)
+                            border.color: palette.mid
+
+                            RowLayout {
+                                id: filtersRow
+                                anchors.centerIn: parent
+                                spacing: 2
+
+                                Repeater {
+                                    model: root.projectFilters
+
+                                    delegate: AbstractButton {
+                                        id: filterButton
+                                        readonly property bool selected: root.projectFilter === index
+                                        readonly property int count: MeshroomApp.recentProjects.projects.filter(p => root.projectMatches(p, modelData)).length
+
+                                        implicitHeight: 28
+                                        implicitWidth: filterContent.implicitWidth + 18
+                                        hoverEnabled: true
+                                        onClicked: root.projectFilter = index
+
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 300
+                                        ToolTip.text: modelData.label + " (" + count + ")"
+
+                                        contentItem: Item {
+                                            RowLayout {
+                                                id: filterContent
+                                                anchors.centerIn: parent
+                                                spacing: 5
+                                                Label {
+                                                    font.family: MaterialIcons.fontFamily
+                                                    text: MaterialIcons[modelData.icon]
+                                                    font.pixelSize: 15
+                                                    color: filterButton.selected ? palette.highlightedText
+                                                                                 : (Colors.projectStatusColors[modelData.statuses[0]] || palette.text)
+                                                }
+                                                Label {
+                                                    text: filterButton.count
+                                                    font.pixelSize: 12
+                                                    color: filterButton.selected ? palette.highlightedText : palette.text
+                                                }
+                                            }
+                                        }
+                                        background: Rectangle {
+                                            radius: 4
+                                            color: filterButton.selected ? palette.highlight : (filterButton.hovered ? palette.button : "transparent")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Item { Layout.fillWidth: true }
 
                         HomeButton {
@@ -412,7 +485,7 @@ Page {
                         Label {
                             id: emptyProjectsLabel
                             anchors.centerIn: parent
-                            text: "No recent project."
+                            text: MeshroomApp.recentProjects.projects.length ? "No project matches." : "No recent project."
                             font.pixelSize: 13
                             opacity: 0.6
                         }
@@ -438,7 +511,7 @@ Page {
                         // Thumbnail, borders, the project name and its pipeline and date
                         cellHeight: Math.round((cardWidth - 2) * 3 / 4) + 2 + 57 + gap
 
-                        model: MeshroomApp.recentProjects.projects
+                        model: MeshroomApp.recentProjects.projects.filter(p => root.projectMatches(p, root.projectFilters[root.projectFilter]))
 
                         // Update grid item when corresponding thumbnail is computed
                         Connections {

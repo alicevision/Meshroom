@@ -72,7 +72,7 @@ Rectangle {
         }
     }
 
-    // One pipeline template: icon in the category color and label, description as tooltip
+    // One pipeline template: icon in the category color and label, label (possibly elided) and description as tooltip
     component PipelineButton: ItemDelegate {
         id: pipelineDelegate
         property var template
@@ -86,8 +86,8 @@ Rectangle {
         enabled: !root.isLoading || root.loadingPath === template.path
         opacity: enabled ? 1.0 : 0.4
 
-        ToolTip.visible: hovered && template.description
-        ToolTip.text: template.description
+        ToolTip.visible: hovered
+        ToolTip.text: "<b>" + template.label + "</b>" + (template.description ? " " + template.description : "")
         ToolTip.delay: 500
 
         contentItem: RowLayout {

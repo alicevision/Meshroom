@@ -38,6 +38,7 @@ from meshroom.core.submitter import jobManager
 from meshroom.core.node import NodeChunk, Node, Status, ExecMode, CompatibilityNode, BackdropNode, Position
 from meshroom.core import submitters, MrNodeType
 from meshroom.ui import commands
+from meshroom.ui.graphLayout import computeRows
 from meshroom.ui.templateInfo import updatedTemplateInfo
 from meshroom.ui.utils import makeProperty
 
@@ -334,21 +335,19 @@ class GraphLayout(QObject):
         def getDepth(n):
             return getattr(n, self._depthAttribute[self._depthMode])
 
-        maxDepth = max([getDepth(n) for n in self.graph.nodes.values()])
-        grid = [[] for _ in range(maxDepth + 1)]
-
         # Retrieve reference depth from start node
         zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
-        for i in range(fromIndex, toIndex + 1):
-            n = self.graph.nodes.at(i)
-            grid[getDepth(n) - zeroDepth].append(n)
+        nodes = [self.graph.nodes.at(i) for i in range(fromIndex, toIndex + 1)]
+        columns = {n: getDepth(n) - zeroDepth for n in nodes}
+        # Choose the row of each node according to its connections
+        edges = [(e.src.node, e.dst.node) for e in self.graph.graph.edges]
+        rows = computeRows(nodes, columns, edges)
 
         with self.graph.groupedGraphModification("Graph Auto-Layout"):
-            for x, line in enumerate(grid):
-                for y, node in enumerate(line):
-                    px = startX + x * (self._nodeWidth + self._gridSpacing)
-                    py = startY + y * (self._nodeHeight + self._gridSpacing)
-                    self.graph.moveNode(node, Position(px, py))
+            for node in nodes:
+                px = startX + columns[node] * (self._nodeWidth + self._gridSpacing)
+                py = startY + rows[node] * (self._nodeHeight + self._gridSpacing)
+                self.graph.moveNode(node, Position(px, py))
 
     @Slot()
     def reset(self):

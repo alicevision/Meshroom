@@ -7,7 +7,7 @@ import MaterialIcons 2.2
 import Utils 1.0
 
 /**
- * Card of a recent project on the homepage: 4:3 thumbnail with the image count, computed nodes, status
+ * Card of a recent project on the homepage: 4:3 thumbnail with the image count and computed nodes (on hover), status
  * and progress, then the project name and the pipeline it was created from with its modification date.
  */
 
@@ -254,8 +254,9 @@ Item {
                 visible: running
             }
 
-            // Top left: image count and computed nodes
+            // Top left: image count and computed nodes, on hover only to keep the cards clear
             Column {
+                visible: mouseArea.containsMouse
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: 8

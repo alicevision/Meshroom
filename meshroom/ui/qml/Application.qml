@@ -10,7 +10,6 @@ import QtQuick.Dialogs
 
 import GraphEditor 1.0
 import MaterialIcons 2.2
-import PluginManager 1.0
 import Utils 1.0
 import Controls 1.0
 import Docking 1.0
@@ -567,11 +566,6 @@ Page {
 
     AboutDialog {
         id: aboutDialog
-    }
-
-    PluginManagerWindow {
-        id: pluginManagerWindow
-        palette: root.palette
     }
 
     DialogsFactory {

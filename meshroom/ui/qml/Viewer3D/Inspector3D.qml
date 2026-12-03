@@ -6,11 +6,10 @@ import Controls 1.0
 import MaterialIcons 2.2
 import Utils 1.0
 
-FloatingPane {
+Pane {
     id: root
 
     implicitWidth: 200
-    opaque: true
     property var collection: null
     /** Viewer interactions shown by the help button (hidden if empty), see Viewer3D.interactions. */
     property var interactions: []
@@ -147,7 +146,7 @@ FloatingPane {
         Label {
             visible: root.collection && !hasAnyContent
             text: "No 3D content"
-            color: palette.mid
+            color: Qt.darker(palette.text, 1.4)
             horizontalAlignment: Text.AlignHCenter
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -157,7 +156,7 @@ FloatingPane {
         Label {
             visible: !root.collection
             text: "Waiting for Viewer3D collection..."
-            color: palette.mid
+            color: Qt.darker(palette.text, 1.4)
             horizontalAlignment: Text.AlignHCenter
             Layout.fillWidth: true
             Layout.fillHeight: true

@@ -362,7 +362,7 @@ Page {
                             }
                         }
                         SectionTitle {
-                            text: "New project"
+                            text: "New Project"
                             details: pipelineList.pipelineCount + (pipelineList.pipelineCount === 1 ? " pipeline" : " pipelines")
                         }
                         Item { Layout.fillWidth: true }

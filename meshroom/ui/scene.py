@@ -25,6 +25,7 @@ from meshroom.core.plugins.base import NodeDescProviderStatus
 from meshroom.ui import commands
 from meshroom.ui.graph import UIGraph
 from meshroom.ui.utils import makeProperty
+from meshroom.ui.viewpointLookup import ViewpointLookup
 from meshroom.ui.components.filepath import FilepathHelper
 
 
@@ -381,6 +382,7 @@ class Scene(UIGraph):
         self._selectedViewId = "-1"
         self._selectedViewpoint = None
         self._pickedViewId = "-1"
+        self._viewpointLookup = ViewpointLookup()
 
         self._currentViewPath = ""
 
@@ -404,6 +406,7 @@ class Scene(UIGraph):
     @Slot()
     def clear(self):
         self.clearActiveNodes()
+        self._viewpointLookup.clear()
         super().clear()
         self.setActive(False)
 
@@ -1176,7 +1179,7 @@ class Scene(UIGraph):
         self.setPickedViewId(viewId)
         vp = None
         if self.viewpoints:
-            vp = next((v for v in self.viewpoints if str(v.viewId.value) == self._selectedViewId), None)
+            vp = self._viewpointLookup.get(self.viewpoints, self._selectedViewId)
         self._setSelectedViewpoint(vp)
         self.selectedViewIdChanged.emit()
 
@@ -1199,7 +1202,7 @@ class Scene(UIGraph):
         """ Update the currently set viewpoint if the provided view ID corresponds to one. """
         vp = None
         if self.viewpoints:
-            vp = next((v for v in self.viewpoints if str(v.viewId.value) == viewId), None)
+            vp = self._viewpointLookup.get(self.viewpoints, viewId)
         self._setSelectedViewpoint(vp)
 
     def reconstructedCamerasCount(self):

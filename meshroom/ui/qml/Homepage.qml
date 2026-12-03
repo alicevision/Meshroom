@@ -107,6 +107,15 @@ Page {
                         Layout.fillWidth: true
                         onClicked: Qt.openUrlExternally("https://alicevision.org")
                     }
+
+                    MaterialToolLabelButton {
+                        id: pluginManagerButton
+                        iconText: MaterialIcons.extension
+                        label: "Plugin Manager"
+                        font.pointSize: parent.buttonFontSize
+                        Layout.fillWidth: true
+                        onClicked: pluginManagerWindow.show()
+                    }
                 }
 
                 ColumnLayout {

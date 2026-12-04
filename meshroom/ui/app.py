@@ -104,7 +104,7 @@ Examples:
      See 'meshroom_batch -h' for more details.
 
 Additional Resources:
-  Website:      https://alicevision.org
+  Website:      https://meshroom.org
   Manual:       https://meshroom-manual.readthedocs.io
   Forum:        https://groups.google.com/g/alicevision
   Tutorials:    https://www.youtube.com/c/AliceVisionOrg

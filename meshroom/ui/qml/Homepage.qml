@@ -188,6 +188,15 @@ Page {
                         font.pixelSize: 12
                         color: "white"
                     }
+
+                    MaterialToolLabelButton {
+                        id: pluginManagerButton
+                        iconText: MaterialIcons.extension
+                        label: "Plugin Manager"
+                        font.pointSize: parent.buttonFontSize
+                        Layout.fillWidth: true
+                        onClicked: pluginManagerWindow.show()
+                    }
                 }
 
                 ColumnLayout {

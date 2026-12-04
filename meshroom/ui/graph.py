@@ -9,7 +9,7 @@ from threading import Thread, Event, Lock
 from multiprocessing.pool import ThreadPool
 from typing import Optional, Union
 from collections.abc import Iterator
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 
 from PySide6.QtCore import (
     Qt,
@@ -22,6 +22,7 @@ from PySide6.QtCore import (
     QPoint,
     QItemSelectionModel,
     QItemSelection,
+    QSettings,
 )
 
 from meshroom.core import sessionUid
@@ -38,6 +39,8 @@ from meshroom.core.submitter import jobManager
 from meshroom.core.node import NodeChunk, Node, Status, ExecMode, CompatibilityNode, BackdropNode, Position
 from meshroom.core import submitters, MrNodeType
 from meshroom.ui import commands
+from meshroom.ui.dagreLayout import computePositions
+from meshroom.ui.graphLayout import computeRows
 from meshroom.ui.templateInfo import updatedTemplateInfo
 from meshroom.ui.utils import makeProperty
 
@@ -296,6 +299,12 @@ class GraphLayout(QObject):
     GraphLayout provides auto-layout features to a UIGraph.
     """
 
+    class Method(Enum):
+        """ Defines available methods to layout the graph automatically. """
+        NodeOrder = 0  # one column per depth, filled in the order of the nodes
+        Chains = 1  # one column per depth, chains of connected nodes kept on the same row
+        Layered = 2  # layered layout minimizing the length and the crossings of the edges
+
     class DepthMode(Enum):
         """ Defines available node depth mode to layout the graph automatically. """
         MinDepth = 0  # use node minimal depth
@@ -311,6 +320,9 @@ class GraphLayout(QObject):
         super().__init__(graph)
         self.graph = graph
         self._depthMode = GraphLayout.DepthMode.MaxDepth
+        # Read the method chosen in the Graph Editor from the settings, as graphs may be laid out before the UI is ready
+        self._method = GraphLayout.Method.Layered
+        self.setMethod(QSettings().value("GraphEditor/layoutMethod", self._method.value, type=int))
         self._nodeWidth = 160  # implicit node width
         self._nodeHeight = 120   # implicit node height
         self._gridSpacing = 40  # column/line spacing between nodes
@@ -331,24 +343,33 @@ class GraphLayout(QObject):
         fromIndex = self.graph.nodes.indexOf(fromNode) if fromNode else 0
         toIndex = self.graph.nodes.indexOf(toNode) if toNode else self.graph.nodes.count - 1
 
-        def getDepth(n):
-            return getattr(n, self._depthAttribute[self._depthMode])
+        nodes = [self.graph.nodes.at(i) for i in range(fromIndex, toIndex + 1)]
+        edges = [(e.src.node, e.dst.node) for e in self.graph.graph.edges]
+        if self._method is GraphLayout.Method.Layered:
+            names = {node.name: node for node in nodes}
+            positions = computePositions(list(names), [(src.name, dst.name) for src, dst in edges],
+                                         self._nodeWidth, self._nodeHeight, self._gridSpacing)
+            positions = {names[name]: position for name, position in positions.items()}
+        else:
+            def getDepth(n):
+                return getattr(n, self._depthAttribute[self._depthMode])
 
-        maxDepth = max([getDepth(n) for n in self.graph.nodes.values()])
-        grid = [[] for _ in range(maxDepth + 1)]
-
-        # Retrieve reference depth from start node
-        zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
-        for i in range(fromIndex, toIndex + 1):
-            n = self.graph.nodes.at(i)
-            grid[getDepth(n) - zeroDepth].append(n)
+            # Retrieve reference depth from start node
+            zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
+            columns = {n: getDepth(n) - zeroDepth for n in nodes}
+            if self._method is GraphLayout.Method.Chains:
+                rows = computeRows(nodes, columns, edges)
+            else:
+                rows, filled = {}, Counter()
+                for n in nodes:
+                    rows[n] = filled[columns[n]]
+                    filled[columns[n]] += 1
+            positions = {n: (columns[n] * (self._nodeWidth + self._gridSpacing),
+                             rows[n] * (self._nodeHeight + self._gridSpacing)) for n in nodes}
 
         with self.graph.groupedGraphModification("Graph Auto-Layout"):
-            for x, line in enumerate(grid):
-                for y, node in enumerate(line):
-                    px = startX + x * (self._nodeWidth + self._gridSpacing)
-                    py = startY + y * (self._nodeHeight + self._gridSpacing)
-                    self.graph.moveNode(node, Position(px, py))
+            for node, (x, y) in positions.items():
+                self.graph.moveNode(node, Position(startX + round(x), startY + round(y)))
 
     @Slot()
     def reset(self):
@@ -404,6 +425,14 @@ class GraphLayout(QObject):
             return
         self._depthMode = mode
 
+    def setMethod(self, method):
+        """ Set the auto-layout method to use: unknown values are ignored. """
+        if method in [m.value for m in GraphLayout.Method] and method != self._method.value:
+            self._method = GraphLayout.Method(method)
+            self.methodChanged.emit()
+
+    methodChanged = Signal()
+    method = Property(int, lambda self: self._method.value, setMethod, notify=methodChanged)
     depthModeChanged = Signal()
     depthMode = Property(int, lambda self: self._depthMode.value, setDepthMode, notify=depthModeChanged)
     nodeHeightChanged = Signal()

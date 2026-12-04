@@ -1,0 +1,49 @@
+from meshroom.ui.dagreLayout import computePositions
+from meshroom.ui.graphLayout import computeRows
+
+
+def test_parallelBranchesDoNotSwap():
+    # Nodes listed in an order that makes the two branches cross when the columns are filled in this order
+    nodes = ["root", "up1", "down1", "down2", "up2", "end"]
+    columns = {"root": 0, "up1": 1, "down1": 1, "up2": 2, "down2": 2, "end": 3}
+    edges = [("root", "up1"), ("root", "down1"), ("up1", "up2"), ("down1", "down2"), ("up2", "end"), ("down2", "end")]
+    rows = computeRows(nodes, columns, edges)
+    assert rows["root"] == rows["up1"] == rows["up2"] == rows["end"]
+    assert rows["down1"] == rows["down2"] != rows["up1"]
+
+
+def test_nodesOfAColumnDoNotOverlap():
+    nodes = list(range(40))
+    columns = {node: node % 8 for node in nodes}
+    edges = [(a, b) for a in nodes for b in nodes if columns[a] < columns[b] and (a * 7 + b * 3) % 11 == 0]
+    rows = computeRows(nodes, columns, edges)
+    assert min(rows.values()) == 0
+    assert len({(columns[node], rows[node]) for node in nodes}) == len(nodes)
+
+
+def test_layeredLayoutMatchesDagre():
+    # Two branches and a long edge, with nodes listed in an arbitrary order: positions computed by dagre itself
+    nodes = ["end", "a2", "b1", "a1", "root", "b2"]
+    edges = [("root", "a1"), ("root", "b1"), ("a1", "a2"), ("b1", "b2"), ("a2", "end"), ("b2", "end"), ("root", "end")]
+    assert computePositions(nodes, edges, 160, 120, 40) == {
+        "root": (0, 0), "b1": (200, 0), "b2": (400, 0), "end": (600, 0), "a1": (200, 160), "a2": (400, 160)}
+
+
+def test_layeredLayoutUntanglesBranches():
+    # Two chains interleaved in the list of nodes: each one is straight, and they do not cross
+    nodes = ["a0", "b0", "b1", "a1", "a2", "b2"]
+    edges = [("a0", "a1"), ("b0", "b1"), ("a1", "a2"), ("b1", "b2")]
+    positions = computePositions(nodes, edges, 160, 120, 40)
+    assert [positions[n][0] for n in nodes] == [0, 0, 200, 200, 400, 400]
+    assert positions["a0"][1] == positions["a1"][1] == positions["a2"][1]
+    assert positions["b0"][1] == positions["b1"][1] == positions["b2"][1] != positions["a0"][1]
+
+
+def test_layeredLayoutOfAnyGraph():
+    # Cycle, self-loop, duplicated edge, edge with an unknown node, isolated node
+    nodes = ["a", "b", "c", "alone"]
+    edges = [("a", "b"), ("b", "c"), ("c", "a"), ("a", "a"), ("a", "b"), ("c", "other")]
+    positions = computePositions(nodes, edges, 160, 120, 40)
+    assert set(positions) == set(nodes) and len(set(positions.values())) == len(nodes)
+    assert min(x for x, _ in positions.values()) == min(y for _, y in positions.values()) == 0
+    assert computePositions([], edges, 160, 120, 40) == {}

@@ -15,4 +15,5 @@ Settings {
     property bool showLinkAttributes: true
     property bool showNotLinkAttributes: true
     property bool lockOnCompute: true
+    property int layoutMethod: 2  // GraphLayout.Method: Layered
 }

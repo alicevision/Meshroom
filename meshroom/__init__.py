@@ -224,6 +224,8 @@ def setupEnvironment(backend=Backend.STANDALONE):
     addToEnvPath("PATH", os.environ.get("ALICEVISION_BIN_PATH", ""))
     if sys.platform == "win32":
         addToEnvPath("PATH", os.environ.get("ALICEVISION_LIBPATH", ""))
+        # OpenImageIO's Python module, provided by AliceVision, looks for its DLLs on PATH only on opt-in
+        os.environ.setdefault("OPENIMAGEIO_PYTHON_LOAD_DLLS_FROM_PATH", "1")
     elif sys.platform != "darwin":
         addToEnvPath("LD_LIBRARY_PATH", os.environ.get("ALICEVISION_LIBPATH", ""))
     # macOS: AliceVision libraries are resolved through the rpaths embedded in the

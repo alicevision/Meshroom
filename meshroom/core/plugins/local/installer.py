@@ -2,6 +2,7 @@ import io
 import logging
 import os
 import shutil
+import tempfile
 import zipfile
 
 from typing import List, Optional, Tuple
@@ -15,6 +16,8 @@ from meshroom.core.plugins.metadata import PluginAsset, PluginMetadata
 from meshroom.core.plugins.record import PluginRecord
 from meshroom.core.plugins.provider import PluginProvider
 from meshroom.core.plugins.local.service import PluginService
+from meshroom.core.plugins.env import DirTreeProcessEnv
+from meshroom.core.plugins.local.provided import PROVIDED_PACKAGES, checkProvidedPackages
 from meshroom.core.plugins.local.uv import findUv, pythonForUv, parseUvProgress, runUv, runUvWithProgress
 
 # The overall progress (from 0 to 1) once the plugin archive is downloaded.
@@ -264,7 +267,18 @@ class PluginInstaller(PluginService):
             # then target it with "--python <dir>".
             if not venvFolder.is_dir():
                 self._runUv(uv, ["venv", "--python", python, str(venvFolder)])
-            self._runUv(uv, ["pip", "install", "--python", str(venvFolder), "-r", str(requirementsFile)])
+            # Do not install the packages AliceVision provides, even when a dependency requires them.
+            with tempfile.TemporaryDirectory() as tmpDir:
+                excludesFile = Path(tmpDir, "excludes.txt")
+                excludesFile.write_text("\n".join(PROVIDED_PACKAGES) + "\n")
+                self._runUv(uv, ["pip", "install", "--python", str(venvFolder), "-r", str(requirementsFile),
+                                 "--excludes", str(excludesFile)])
+
+        # Check the plugin uses the packages AliceVision provides, at the versions it requests.
+        env = DirTreeProcessEnv(str(pluginFolder), {}, self._record.name, None).getEnvDict()
+        problems = checkProvidedPackages(pluginFolder, venvFolder, env)
+        if problems:
+            raise self._error("Dependencies", "\n".join(problems))
 
     def _downloadAssets(self, pluginFolder: Path, assets: List[PluginAsset]) -> None:
         """

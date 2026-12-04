@@ -276,6 +276,7 @@ class MeshroomApp(QApplication):
         self._recentProjectFiles = self._getRecentProjectFilesFromSettings()
         self._recentTemplateFiles = self._getRecentTemplateFilesFromSettings()
         self._templateCategoryColors = templateInfo.loadCategoryColors()
+        self._pipelineTemplateFilesCache = None  # (registered templates, their description for the UI)
         # Flag set to True if, for all the project files in the list, thumbnails have been retrieved when they
         # are available. If set to False, then all the paths in the list are accurate, but some thumbnails might
         # be retrievable
@@ -435,13 +436,25 @@ class MeshroomApp(QApplication):
         self.engine.deleteLater()
 
     def _pipelineTemplateFiles(self):
+        # The template files are read for their label and description: only do it when the templates change
+        registered = dict(meshroom.core.pipelineTemplates)
+        if self._pipelineTemplateFilesCache and self._pipelineTemplateFilesCache[0] == registered:
+            return self._pipelineTemplateFilesCache[1]
         templates = []
-        for key in sorted(meshroom.core.pipelineTemplates.keys()):
+        for key in sorted(registered):
             # Use uppercase letters in the names as separators to format the templates' name nicely
             # e.g: the template "panoramaHdr" will be shown as "Panorama Hdr" in the menu
             name = templateInfo.defaultTemplateLabel(key)
-            variant = {"name": name, "key": key, "path": meshroom.core.pipelineTemplates[key]}
+            try:
+                info = getTemplateInfo(key)
+            except ValueError as e:
+                # Template headers can be edited by hand: an invalid one is listed with its default label
+                logging.warning(e)
+                info = {}
+            variant = {"name": name, "key": key, "path": registered[key],
+                       **templateInfo.templateLabelAndDescription(key, info)}
             templates.append(variant)
+        self._pipelineTemplateFilesCache = (registered, templates)
         return templates
 
     def _pipelineTemplateNames(self):
@@ -450,6 +463,7 @@ class MeshroomApp(QApplication):
     @Slot()
     def reloadTemplateList(self):
         meshroom.core.initPipelines()
+        self._pipelineTemplateFilesCache = None  # The files may have changed, even if the list has not
         self.pipelineTemplateFilesChanged.emit()
 
     @Slot(result="QVariantList")

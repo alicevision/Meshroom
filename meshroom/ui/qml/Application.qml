@@ -729,7 +729,7 @@ Page {
                             text: fileTextMetrics.elidedText
                             TextMetrics {
                                 id: fileTextMetrics
-                                text: modelData["name"]
+                                text: modelData["label"]
                                 elide: Text.ElideLeft
                                 elideWidth: newPipelineMenu.maxWidth
                             }

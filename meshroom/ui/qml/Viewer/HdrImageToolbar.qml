@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 import Controls 1.0
+import MaterialIcons 2.2
 import Utils 1.0
 
 FloatingPane {
@@ -20,6 +21,7 @@ FloatingPane {
     property real gainValue: Math.pow(gainCtrl.value, slidersPowerValue).toFixed(2)
     property real gammaValue: Math.pow(gammaCtrl.value, slidersPowerValue).toFixed(2)
     property alias channelModeValue: channelsCtrl.value
+    property bool unpremultiplyValue: unpremultiplyCtrl.checked && unpremultiplyCtrl.enabled
     property variant colorRGBA: null
     property variant mousePosition: ({x:0, y:0})
 
@@ -98,6 +100,18 @@ FloatingPane {
             }
 
             model: channels
+        }
+
+        MaterialToolButton {
+            id: unpremultiplyCtrl
+            ToolTip.text: "Display Unpremultiplied Colors"
+            text: MaterialIcons.invert_colors
+            font.pointSize: 13
+            padding: 5
+            Layout.minimumWidth: 0
+            checkable: true
+            checked: false
+            enabled: channelsCtrl.value !== "rgba"
         }
 
         // Gain slider

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-__version__ = "2.0"
+__version__ = "2.1"
 
 import os
 import re
@@ -12,7 +12,7 @@ from meshroom.core.attribute import AnySet, Attribute, GroupAttribute, ListAttri
 from meshroom.core.desc.validators import success
 from meshroom.core.desc.validators import error
 from meshroom.core.exception import InvalidEdgeError
-from meshroom.core.graph import loadGraph
+from meshroom.core.graph import Graph, GraphModification, loadGraph
 from meshroom.core import desc
 
 from meshroom import _MESHROOM_ROOT
@@ -23,7 +23,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-_MESHROOM_BATCH = Path(_MESHROOM_ROOT) / "bin" / "meshroom_batch"
+_MESHROOM_COMPUTE = Path(_MESHROOM_ROOT) / "bin" / "meshroom_compute"
+_MESHROOM_SUBMIT = Path(_MESHROOM_ROOT) / "bin" / "meshroom_submit"
 
 
 def isValidSceneFileValidator(node, _) -> Tuple[bool, List[str]]:
@@ -82,13 +83,34 @@ def resolvedValue(attr: Attribute):
     return attr.evalValue
 
 
-def overrideValue(attr: Attribute) -> str:
-    """ Return the value of an attribute as expected by meshroom_batch --paramOverrides. """
-    value = attr.value
-    # Non-exclusive choices are given as comma-separated values
-    if isinstance(value, (list, tuple)):
-        return ",".join(str(v) for v in value)
-    return str(value)
+def computeSceneCommand(node) -> str:
+    """ Return the command computing or submitting the scene saved by a ComputeMeshroomScene node before being computed. """
+    nodeDesc = node.nodeDesc
+    scenePath = shlex.quote(node.outputScene.value)
+
+    # The submit attributes are hidden when the scene is computed in a single process: ignore their value
+    if node.submit.value and not nodeDesc.executeInSingleProcess:
+        cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_SUBMIT))} {scenePath}"
+        if node.submitter.value:
+            cmd += f" --submitter {shlex.quote(node.submitter.value)}"
+        if node.submitLabel.value:
+            cmd += f" --submitLabel {shlex.quote(node.submitLabel.value)}"
+        return cmd
+
+    cmd = f"{nodeDesc.pythonExecutable} {shlex.quote(str(_MESHROOM_COMPUTE))} {scenePath}"
+    if node.forceCompute.value:
+        cmd += " --forceCompute"
+    if nodeDesc.executeInSingleProcess:
+        cmd += " --inCurrentEnv"
+    return cmd
+
+
+def canSubmit(node) -> bool:
+    """
+    Return whether the scene of a ComputeMeshroomScene node can be submitted: a submitter is available, and its
+    nodes are not computed in a single process, as the farm computes each node in its own process.
+    """
+    return bool(node.nodeDesc.SUBMITTERS) and not node.nodeDesc.executeInSingleProcess
 
 
 class ComputeMeshroomScene(desc.CommandLineNode):
@@ -97,8 +119,10 @@ class ComputeMeshroomScene(desc.CommandLineNode):
     """
 
     pythonExecutable = "python"
+    # Set to True to compute all the nodes of the scene in the same process (the scene cannot be submitted then)
+    executeInSingleProcess = False
     category = "Utils"
-    commandLine = "{node.nodeDesc.pythonExecutable} " + shlex.quote(str(_MESHROOM_BATCH))
+    commandLine = computeSceneCommand
 
     def __getSubmitters():
         from meshroom.core import submitters
@@ -121,53 +145,38 @@ class ComputeMeshroomScene(desc.CommandLineNode):
         except (KeyError, ValueError):
             return None
 
-    @staticmethod
-    def _computedScenePath(node) -> str:
-        """ Return the path where the scene is saved before being computed, with its cache folder next to it. """
-        return os.path.join(node.internalFolder, "scene.mg")
-
-    def buildCommandLine(self, chunk) -> str:
-        cmd = super().buildCommandLine(chunk)
-        node = chunk.node
-
-        # Only the inputs whose value differs from the scene are overridden
+    def saveScene(self, node):
+        """
+        Save the scene to compute in the node's folder, so that the given scene file is left untouched, with the values
+        of the exposed inputs that differ from the given scene. It is loaded as a template, without its output nodes.
+        """
+        scene = Graph(name=node.scene.value)
         try:
-            scene = loadGraph(node.scene.value)
+            scene.initFromTemplate(node.scene.value)
         except Exception as e:
             raise RuntimeError(f"Cannot read the scene '{node.scene.value}': {e}") from e
-        sceneInputs = []
-        for attr in flattenAttributes(node.inputs.value):
-            sceneAttr = self._sceneAttribute(scene, attr.name)
-            if sceneAttr is None:
-                logger.warning(f"'{decodeAttributeName(attr.name)}' does not exist in the scene anymore: not overridden.")
-                continue
-            if overrideValue(attr) != overrideValue(sceneAttr):
-                # Each argument is quoted, as the command line is split with shlex before being executed
-                sceneInputs.append(shlex.quote(f"{decodeAttributeName(attr.name)}={overrideValue(attr)}"))
 
-        # The computed scene is saved in the node's folder so that the given scene file is left untouched
-        cmd += f" -p {shlex.quote(node.scene.value)} --save {shlex.quote(self._computedScenePath(node))}"
+        with GraphModification(scene):
+            for attr in flattenAttributes(node.inputs.value):
+                sceneAttr = self._sceneAttribute(scene, attr.name)
+                if sceneAttr is None:
+                    logger.warning(f"'{decodeAttributeName(attr.name)}' does not exist in the scene anymore: not overridden.")
+                    continue
+                if attr.value != sceneAttr.value:
+                    logger.info(f"Override {sceneAttr.fullName}={attr.value}")
+                    sceneAttr.value = attr.value
 
-        # ForceCompute
-        if node.forceCompute.value:
-            cmd += " --forceCompute"
+        if not scene.canComputeLeaves:
+            raise RuntimeError(f"The scene '{node.scene.value}' cannot be computed. Check for compatibility issues.")
 
-        if sceneInputs:
-            cmd += " --paramOverrides " + " ".join(sceneInputs)
-
-        # Compute or Submit
-        if node.submit.value:
-            cmd += " --submit"
-            if node.submitter.value:
-                cmd += f" --submitter {shlex.quote(node.submitter.value)}"
-            if node.submitLabel.value:
-                cmd += f" --submitLabel {shlex.quote(node.submitLabel.value)}"
-        else:
-            cmd += " --compute yes"
-
-        return cmd
+        scenePath = node.outputScene.value
+        os.makedirs(os.path.dirname(scenePath), exist_ok=True)
+        scene.save(scenePath)
 
     def processChunk(self, chunk):
+        # Saved on each compute, not in a preprocess that is skipped once finished: a retry after a failure
+        # must compute the current scene, whose content is not part of the node's UID
+        self.saveScene(chunk.node)
         super().processChunk(chunk)
         self._updateOutputs(chunk.node)
 
@@ -176,7 +185,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
         Set the exposed outputs to their values in the computed scene, whose cache folder is in the node's folder.
         They are saved with the other dynamic output values once the chunk is processed.
         """
-        scene = loadGraph(self._computedScenePath(node))
+        scene = loadGraph(node.outputScene.value)
         # Inline nodes are not computed with the scene: evaluate the ones read by its GraphOutput
         graphOutput = scene.findGraphOutputNode()
         if graphOutput:
@@ -212,7 +221,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
             label="Submit",
             description="Set True to submit, False to compute locally.",
             value=False,
-            enabled=len(SUBMITTERS) > 0
+            enabled=canSubmit
         ),
         desc.ChoiceParam(
             name="submitter",
@@ -220,7 +229,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
             description="Select submitter. An empty string will select the default one.",
             value="",
             values=[""] + SUBMITTERS,
-            enabled=lambda node: node.submit.value is True
+            enabled=lambda node: canSubmit(node) and node.submit.value is True
         ),
         desc.StringParam(
             name="submitLabel",
@@ -232,7 +241,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
                 "- projectName: the name of the scene file"
             ),
             value="",
-            enabled=len(SUBMITTERS) > 0
+            enabled=canSubmit
         ),
         desc.BoolParam(
             name="useOnlyGraphIONodes",
@@ -260,6 +269,13 @@ class ComputeMeshroomScene(desc.CommandLineNode):
     ]
 
     outputs = [
+        desc.File(
+            name="outputScene",
+            label="Output Scene",
+            description="The scene saved with the values of the exposed inputs, then computed or submitted. "
+                        "Its cache folder is next to it.",
+            value="{nodeCacheFolder}/scene.mg",
+        ),
         desc.AnySet(
             name="outputs",
             label="Outputs",
@@ -410,8 +426,8 @@ class ComputeMeshroomScene(desc.CommandLineNode):
             attributes = flattenAttributes(inputNode.getAttributes(), lambda attr: not attr.isInput or attr.isLink)
             self._exposeAttributes(node.inputs, attributes)
 
-        # Only GraphOutput nodes are exposed: the output nodes are removed from the scene computed by meshroom_batch
-        # (without -o), and their attributes are export settings rather than results
+        # Only GraphOutput nodes are exposed: the output nodes are removed from the computed scene, and their attributes
+        # are export settings rather than results
         graphOutputNode = graph.findGraphOutputNode()
         if graphOutputNode:
             self._exposeAttributes(node.outputs, flattenAttributes(graphOutputNode.getAttributes()))

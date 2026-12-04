@@ -96,6 +96,17 @@ def defaultTemplateLabel(key: str) -> str:
     return " ".join(re.findall("[A-Z][^A-Z]*", key)) or key
 
 
+def templateLabelAndDescription(key: str, info: Optional[dict]) -> Dict[str, str]:
+    """ Return the "label" and "description" shown for the template `key`, from its templateInfo.
+
+    The label falls back to the one derived from the key; values that are not text are ignored.
+    """
+    def text(field):
+        value = (info or {}).get(field)
+        return value.strip() if isinstance(value, str) else ""
+    return {"label": text("label") or defaultTemplateLabel(key), "description": text("description")}
+
+
 def updatedTemplateInfo(currentInfo: Optional[dict], editedInfo: Optional[dict]) -> dict:
     """ Return the templateInfo to save: `currentInfo` updated with the editable fields of `editedInfo`.
 

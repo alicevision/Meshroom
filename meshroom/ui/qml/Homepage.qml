@@ -278,7 +278,7 @@ Page {
                     anchors.fill: parent
                     anchors.margins: 10
 
-                    model: [{ "name": "New Empty Project", "path": "" }].concat(MeshroomApp.pipelineTemplateFiles)
+                    model: [{ "label": "New Empty Project", "description": "", "path": "" }].concat(MeshroomApp.pipelineTemplateFiles)
 
                     delegate: Button {
                         id: pipelineDelegate
@@ -293,7 +293,7 @@ Page {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
-                                text: modelData["name"]
+                                text: modelData["label"]
                             }
                             BusyIndicator {
                                 Layout.preferredWidth: 24
@@ -301,6 +301,16 @@ Page {
                                 running: index === pipelinesListView.loadingIndex && root.isLoading
                                 visible: running
                             }
+                        }
+
+                        ToolTip {
+                            // Template description, below the right half of the item so that the next labels stay readable
+                            visible: pipelineDelegate.hovered && text !== ""
+                            delay: 500
+                            text: modelData["description"]
+                            width: Math.min(implicitWidth, pipelineDelegate.width / 2)
+                            x: pipelineDelegate.width - width
+                            y: pipelineDelegate.height
                         }
 
                         // Highlight overlay shown when this pipeline is being loaded

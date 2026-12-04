@@ -60,6 +60,18 @@ def test_default_template_label():
     assert templateInfo.defaultTemplateLabel("") == ""
 
 
+def test_template_label_and_description_come_from_the_template_info():
+    info = {"label": " Photometric Stereo ", "description": " Normals from lights. ", "category": "PS"}
+    assert templateInfo.templateLabelAndDescription("psLedGetter", info) == {
+        "label": "Photometric Stereo", "description": "Normals from lights."}
+
+
+def test_template_label_falls_back_to_the_key():
+    expected = {"label": "Panorama Hdr", "description": ""}
+    for info in (None, {}, {"label": "  ", "description": None}, {"label": 3, "description": ["a"]}):
+        assert templateInfo.templateLabelAndDescription("panoramaHdr", info) == expected
+
+
 def test_updated_template_info_drops_empty_fields_and_keeps_other_keys():
     current = {"label": "Old", "category": "Utilities", "custom": 3}
     edited = {"label": "  New label ", "category": "", "icon": "camera", "description": "  "}

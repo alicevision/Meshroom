@@ -106,7 +106,8 @@ Item {
         implicitWidth: badgeRow.implicitWidth + 15
         implicitHeight: badgeRow.implicitHeight + 6
         radius: 4
-        color: Qt.rgba(0, 0, 0, 0.75)
+        // Same color as the pipeline list background
+        color: Qt.darker(palette.window, 1.1)
 
         RowLayout {
             id: badgeRow
@@ -122,7 +123,7 @@ Item {
                 visible: badge.iconText !== ""
                 text: badge.iconText
                 font.pixelSize: 12
-                color: "white"
+                color: palette.text
             }
             Rectangle {
                 visible: badge.dotColor !== ""
@@ -153,7 +154,7 @@ Item {
                 Layout.fillWidth: true
                 font.pixelSize: 11
                 font.weight: badge.bold ? Font.DemiBold : Font.Normal
-                color: "white"
+                color: palette.text
                 elide: Text.ElideRight
             }
         }

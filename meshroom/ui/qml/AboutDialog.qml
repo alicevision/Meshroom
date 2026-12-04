@@ -73,6 +73,12 @@ Dialog {
             MaterialToolButton {
                 text: MaterialIcons.public_
                 font.pointSize: 21
+                ToolTip.text: "Meshroom Website"
+                onClicked: Qt.openUrlExternally("https://meshroom.org")
+            }
+            MaterialToolButton {
+                text: MaterialIcons.home_filled
+                font.pointSize: 21
                 ToolTip.text: "AliceVision Website"
                 onClicked: Qt.openUrlExternally("https://alicevision.org")
             }

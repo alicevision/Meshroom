@@ -55,7 +55,7 @@ ApplicationWindow {
         let project = ""
         try {
             // The list of recent projects might be empty, hence the try/catch
-            project = MeshroomApp.recentProjectFiles[0]["path"]
+            project = MeshroomApp.recentProjects.projects[0]["path"]
         } catch (error) {
             console.info("The list of recent projects is currently empty.")
         }

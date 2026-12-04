@@ -37,7 +37,7 @@ Dialog {
     property string statusLevel: "error"
     readonly property bool canSave: statusLevel !== "error"
     readonly property color statusColor: statusLevel === "error" ? Colors.red : statusLevel === "warning" ? Colors.orange : palette.text
-    readonly property color categoryColor: MeshroomApp.templateCategoryColor(category)
+    readonly property color categoryColor: MeshroomApp.pipelineTemplates.categoryColor(category)
     readonly property var categories: [""].concat(knownCategories, extraCategories)
 
     /**
@@ -95,7 +95,7 @@ Dialog {
         category = info.category || ""
         icon = info.icon || ""
         descriptionField.text = info.description || ""
-        knownCategories = MeshroomApp.templateCategories()
+        knownCategories = MeshroomApp.pipelineTemplates.categories()
         extraCategories = []
         // A category of the template that is not offered yet is shown with the others
         if (category && !containsCategory(categories, category))
@@ -251,7 +251,7 @@ Dialog {
                             rightPadding: 12
                             iconText: MaterialIcons.square
                             iconSize: 10
-                            iconItem.color: MeshroomApp.templateCategoryColor(modelData)
+                            iconItem.color: MeshroomApp.pipelineTemplates.categoryColor(modelData)
                             label: modelData || "None"
                             labelItem.color: palette.text
                             onClicked: root.category = modelData
@@ -291,7 +291,7 @@ Dialog {
                     MaterialLabel {
                         text: MaterialIcons.square
                         font.pointSize: 13
-                        color: MeshroomApp.templateCategoryColor(newCategoryField.text)
+                        color: MeshroomApp.pipelineTemplates.categoryColor(newCategoryField.text)
                     }
                     FormTextField {
                         id: newCategoryField

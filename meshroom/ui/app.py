@@ -1,13 +1,11 @@
 import logging
 import os
 import argparse
-import json
 import sys
-from enum import Enum
 
 from PySide6 import __version__ as PySideVersion
 from PySide6 import QtCore
-from PySide6.QtCore import QUrl, QJsonValue, qInstallMessageHandler, QtMsgType, QSettings, QProcess
+from PySide6.QtCore import QObject, QUrl, QJsonValue, qInstallMessageHandler, QtMsgType, QSettings, QProcess
 from PySide6.QtGui import QIcon
 from PySide6.QtQml import QQmlDebuggingEnabler
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -16,7 +14,6 @@ from PySide6.QtWidgets import QApplication
 import meshroom
 from meshroom.core import pluginManager
 from meshroom.core.desc import NodeVersionTypeEnum
-from meshroom.core.graphIO import getTemplateInfo
 from meshroom.core.plugins.local.taskQueue import PluginTaskQueue
 from meshroom.core.submitter import BaseSubmitter
 from meshroom.core.taskManager import TaskManager
@@ -35,15 +32,10 @@ from meshroom.ui.dockLayoutManager import DockLayoutManager
 from meshroom.ui.components.shapes import SurveyPointViewerHelper, ShapeFilesHelper, ShapeViewerHelper
 from meshroom.ui.palette import PaletteManager
 from meshroom.ui.scene import Scene
-from meshroom.ui import templateInfo
+from meshroom.ui import projectInfo, templateInfo
+from meshroom.ui.projectInfo import FileStatus
 from meshroom.ui.utils import QmlInstantEngine
 from meshroom.ui import commands
-
-
-class FileStatus(Enum):
-    MISSING=0
-    EXISTS=1
-    ERROR=2  # If the file exists but have errors like missing nodes, file content corruption...
 
 
 class MessageHandler:
@@ -272,14 +264,11 @@ class MeshroomApp(QApplication):
         meshroom.core.initPlugins()
         meshroom.core.initNodes()
 
-        # Initialize the list of recent project files
-        self._recentProjectFiles = self._getRecentProjectFilesFromSettings()
+        self._pipelineTemplates = templateInfo.PipelineTemplates(parent=self)
+        # Initialize the list of recent project files: the files are read in a thread
+        self._recentProjects = projectInfo.RecentProjects(self._pipelineTemplates, parent=self)
+        self._recentProjects.setPaths(self._getRecentProjectFilesFromSettings())
         self._recentTemplateFiles = self._getRecentTemplateFilesFromSettings()
-        self._templateCategoryColors = templateInfo.loadCategoryColors()
-        # Flag set to True if, for all the project files in the list, thumbnails have been retrieved when they
-        # are available. If set to False, then all the paths in the list are accurate, but some thumbnails might
-        # be retrievable
-        self._updatedRecentProjectFilesThumbnails = True
 
         # Register components for QML before instantiating the engine
         components.registerTypes()
@@ -365,7 +354,7 @@ class MeshroomApp(QApplication):
         elif args.new:
             self._activeProject.new()
         elif args.latest or args.latest2 or args.latest3:
-            projects = self._recentProjectFiles
+            projects = self._recentProjects.projects
             if projects:
                 index = [args.latest, args.latest2, args.latest3].index(True)
                 project = os.path.abspath(projects[index]["path"])
@@ -434,46 +423,6 @@ class MeshroomApp(QApplication):
         self.engine.collectGarbage()
         self.engine.deleteLater()
 
-    def _pipelineTemplateFiles(self):
-        templates = []
-        for key in sorted(meshroom.core.pipelineTemplates.keys()):
-            # Use uppercase letters in the names as separators to format the templates' name nicely
-            # e.g: the template "panoramaHdr" will be shown as "Panorama Hdr" in the menu
-            name = templateInfo.defaultTemplateLabel(key)
-            variant = {"name": name, "key": key, "path": meshroom.core.pipelineTemplates[key]}
-            templates.append(variant)
-        return templates
-
-    def _pipelineTemplateNames(self):
-        return [p["name"] for p in self.pipelineTemplateFiles]
-
-    @Slot()
-    def reloadTemplateList(self):
-        meshroom.core.initPipelines()
-        self.pipelineTemplateFilesChanged.emit()
-
-    @Slot(result="QVariantList")
-    def templateCategories(self) -> list:
-        """ Return the categories offered for a template: the built-in ones, then those of the registered templates.
-
-        Each registered template file is read, so this is only called when the Save As Template dialog opens.
-        """
-        categories = []
-        for key in meshroom.core.pipelineTemplates:
-            try:
-                categories.append(getTemplateInfo(key).get("category"))
-            except ValueError as e:
-                # Template headers can be edited by hand: report the invalid ones, without their category
-                self.showMessage(str(e), "error")
-        # Ignore categories that are not text
-        usedCategories = sorted(c for c in categories if isinstance(c, str))
-        return templateInfo.mergeCategories(self._templateCategoryColors.keys(), usedCategories)
-
-    @Slot(str, result=str)
-    def templateCategoryColor(self, category: str) -> str:
-        """ Return the color of a template category: built-in if listed, otherwise hashed from its lower-case name. """
-        return templateInfo.categoryColor(category, self._templateCategoryColors)
-
     @Slot(str, result=str)
     def defaultTemplateLabel(self, key: str) -> str:
         return templateInfo.defaultTemplateLabel(key)
@@ -493,48 +442,8 @@ class MeshroomApp(QApplication):
     def showMessage(self, message, status=None, duration=5000):
         self._messageController.sendMessage(message, status, duration)
 
-    def _retrieveThumbnailPath(self, filepath: str) -> str:
-        """
-        Given the path of a project file, load this file and try to retrieve the path to its thumbnail, i.e. its
-        first viewpoint image.
-
-        Args:
-            filepath: the path of the project file to retrieve the thumbnail from
-
-        Returns:
-            The path to the thumbnail if it could be found, an empty string otherwise
-        """
-        try:
-            with open(filepath) as file:
-                fileData = json.load(file)
-
-            graphData = fileData.get("graph", {})
-            for node in graphData.values():
-                if node.get("nodeType") != "CameraInit":
-                    continue
-                if viewpoints := node.get("inputs", {}).get("viewpoints"):
-                    return viewpoints[0].get("path", "")
-
-        except FileNotFoundError:
-            logging.info(f"File {filepath} not found on disk.")
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            logging.info(f"Error while loading file {filepath}.")
-        except KeyError as err:
-            logging.info(f"The following key does not exist: {str(err)}")
-        except Exception as err:
-            logging.info(f"Exception: {str(err)}")
-
-        return ""
-
-    def _getRecentProjectFilesFromSettings(self) -> list[dict[str, str]]:
-        """
-        Read the list of recent project files from the QSettings, retrieve their filepath, and if it exists, their
-        thumbnail.
-
-        Returns:
-            The list containing dictionaries of the form {"path": "/path/to/project/file", "thumbnail":
-            "/path/to/thumbnail"} based on the recent projects stored in the QSettings.
-        """
+    def _getRecentProjectFilesFromSettings(self) -> list[str]:
+        """ Return the paths of the recent project files stored in the QSettings, without reading the files. """
         projects = []
         settings = QSettings()
         settings.beginGroup("RecentFiles")
@@ -543,9 +452,7 @@ class MeshroomApp(QApplication):
             settings.setArrayIndex(i)
             path = settings.value("filepath")
             if path:
-                fileStatus = FileStatus.EXISTS if os.path.isfile(path) else FileStatus.MISSING
-                p = {"path": path, "thumbnail": self._retrieveThumbnailPath(path), "status": fileStatus.value}
-                projects.append(p)
+                projects.append(path)
         settings.endArray()
         settings.endGroup()
         return projects
@@ -571,23 +478,6 @@ class MeshroomApp(QApplication):
         settings.endGroup()
         return templates
 
-    @Slot()
-    def updateRecentProjectFilesThumbnails(self) -> None:
-        """
-        If there are thumbnails that may be retrievable (meaning the list of projects has been updated minimally),
-        update the list of recent project files by reading the QSettings and retrieving the thumbnails if they are
-        available.
-        """
-        if not self._updatedRecentProjectFilesThumbnails:
-            self._updateRecentProjectFilesThumbnails()
-            self._updatedRecentProjectFilesThumbnails = True
-
-    def _updateRecentProjectFilesThumbnails(self) -> None:
-        for project in self._recentProjectFiles:
-            path = project["path"]
-            project["thumbnail"] = self._retrieveThumbnailPath(path)
-            project["status"] = os.path.isfile(path)
-
     @Slot(str)
     @Slot(QUrl)
     def addRecentProjectFile(self, projectFile) -> None:
@@ -596,25 +486,15 @@ class MeshroomApp(QApplication):
         The function ensures that the file is not present more than once in the list and trims it so it
         never exceeds a set number of projects.
         QSettings are updated accordingly.
-        The update of the list of recent projects files is minimal: the filepath is added, but there is no
-        attempt to retrieve its corresponding thumbnail.
+        The added project file is read in a thread to show its info.
 
         Args:
             projectFile (str or QUrl): path to the project file to add to the list
         """
         projectFileNorm = self._normalizeFilepath(projectFile)
 
-        # Get the list of recent projects without re-reading the QSettings
-        projects = self._recentProjectFiles
-
-        # Checks whether the path is already in the list of recent projects
-        filepaths = [p["path"] for p in projects]
-        if projectFileNorm in filepaths:
-            idx = filepaths.index(projectFileNorm)
-            del projects[idx]  # If so, delete its entry
-
-        # Insert the newest entry at the top of the list
-        projects.insert(0, {"path": projectFileNorm, "thumbnail": "", "status": FileStatus.EXISTS})
+        # Get the list of recent projects without re-reading the QSettings, with the newest one at the top
+        projects = [projectFileNorm] + [p["path"] for p in self._recentProjects.projects if p["path"] != projectFileNorm]
 
         # Only keep the first 40 projects
         maxNbProjects = 40
@@ -625,17 +505,15 @@ class MeshroomApp(QApplication):
         settings = QSettings()
         settings.beginGroup("RecentFiles")
         settings.beginWriteArray("Projects")
-        for i, p in enumerate(projects):
+        for i, path in enumerate(projects):
             settings.setArrayIndex(i)
-            settings.setValue("filepath", p["path"])
+            settings.setValue("filepath", path)
         settings.endArray()
         settings.endGroup()
         settings.sync()
 
-        # Update the final list of recent projects
-        self._recentProjectFiles = projects
-        self._updatedRecentProjectFilesThumbnails = False  # Thumbnails may not be up-to-date
-        self.recentProjectFilesChanged.emit()
+        # Update the final list of recent projects: the added one is read again (its info is shown until then)
+        self._recentProjects.setPaths(projects, [projectFileNorm])
 
     @Slot(str)
     @Slot(QUrl)
@@ -681,30 +559,27 @@ class MeshroomApp(QApplication):
         projectFileNorm = self._normalizeFilepath(projectFile)
 
         # Get the list of recent projects without re-reading the QSettings
-        projects = self._recentProjectFiles
+        projects = [p["path"] for p in self._recentProjects.projects]
 
         # Ensure the filepath is in the list of recent projects
-        filepaths = [p["path"] for p in projects]
-        if projectFileNorm not in filepaths:
+        if projectFileNorm not in projects:
             return
 
         # Delete it from the list
-        idx = filepaths.index(projectFileNorm)
-        del projects[idx]
+        projects.remove(projectFileNorm)
 
         # Update the general settings
         settings = QSettings()
         settings.beginGroup("RecentFiles")
         settings.beginWriteArray("Projects")
-        for i, p in enumerate(projects):
+        for i, path in enumerate(projects):
             settings.setArrayIndex(i)
-            settings.setValue("filepath", p["path"])
+            settings.setValue("filepath", path)
         settings.endArray()
         settings.sync()
 
         # Update the final list of recent projects
-        self._recentProjectFiles = projects
-        self.recentProjectFilesChanged.emit()
+        self._recentProjects.setPaths(projects)
 
     @staticmethod
     def _normalizeFilepath(filepath) -> str:
@@ -902,13 +777,12 @@ class MeshroomApp(QApplication):
 
     changelogModel = Property("QVariantList", _changelogModel, constant=True)
     licensesModel = Property("QVariantList", _licensesModel, constant=True)
-    pipelineTemplateFilesChanged = Signal()
-    recentProjectFilesChanged = Signal()
     recentTemplateFilesChanged = Signal()
     recentImportedImagesFoldersChanged = Signal()
-    pipelineTemplateFiles = Property("QVariantList", _pipelineTemplateFiles, notify=pipelineTemplateFilesChanged)
-    pipelineTemplateNames = Property("QVariantList", _pipelineTemplateNames, notify=pipelineTemplateFilesChanged)
-    recentProjectFiles = Property("QVariantList", lambda self: self._recentProjectFiles, notify=recentProjectFilesChanged)
+    # The registered pipeline templates with their metadata and categories (see templateInfo.PipelineTemplates)
+    pipelineTemplates = Property(QObject, lambda self: self._pipelineTemplates, constant=True)
+    # The recent project files with their info (see projectInfo.RecentProjects)
+    recentProjects = Property(QObject, lambda self: self._recentProjects, constant=True)
     recentTemplateFiles = Property("QVariantList", lambda self: self._recentTemplateFiles, notify=recentTemplateFilesChanged)
     recentImportedImagesFolders = Property("QVariantList", _recentImportedImagesFolders, notify=recentImportedImagesFoldersChanged)
     default8bitViewerEnabled = Property(bool, _default8bitViewerEnabled, constant=True)

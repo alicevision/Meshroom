@@ -509,6 +509,8 @@ FocusScope {
             colorPickerVisible: {
                 return !displayPanoramaViewer.checked && !displayPhongLighting.checked
             }
+            // The Phong viewer never premultiplies its colors
+            unpremultiplyVisible: !displayPhongLighting.checked
 
             colorRGBA: {
                                        

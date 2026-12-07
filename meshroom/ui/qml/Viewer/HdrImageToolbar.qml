@@ -26,6 +26,7 @@ FloatingPane {
     property variant mousePosition: ({x:0, y:0})
 
     property bool colorPickerVisible: true
+    property bool unpremultiplyVisible: true
 
     property variant userDefinedXPixel: null
     property variant userDefinedYPixel: null
@@ -112,6 +113,7 @@ FloatingPane {
             checkable: true
             checked: false
             enabled: channelsCtrl.value !== "rgba"
+            visible: unpremultiplyVisible
         }
 
         // Gain slider

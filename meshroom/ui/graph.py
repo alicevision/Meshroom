@@ -642,8 +642,10 @@ class UIGraph(QObject):
         return localFile
 
     @Slot()
-    def saveAsTemp(self):
-        projectPath = generateTempProjectFilepath()
+    @Slot(str)
+    def saveAsTemp(self, name: str = ""):
+        """ Save the project in the temporary folder, in a file starting with `name` ("meshroom" if empty). """
+        projectPath = generateTempProjectFilepath(name=name or "meshroom")
         self._saveAs(projectPath)
         self._undoStack.setClean()
 

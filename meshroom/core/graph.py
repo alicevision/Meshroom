@@ -185,17 +185,22 @@ def blockNodeCallbacks(func):
     return inner
 
 
-def generateTempProjectFilepath(tmpFolder=None):
+def generateTempProjectFilepath(tmpFolder=None, name="meshroom"):
     """
     Generate a temporary project filepath.
     This method is used to generate a temporary project file for the current graph.
+
+    Args:
+        tmpFolder: the folder of the file, MESHROOM_TEMP_PATH if None.
+        name: the start of the file name, followed by a timestamp.
     """
     from datetime import datetime
     if tmpFolder is None:
         from meshroom.env import EnvVar
         tmpFolder = EnvVar.get(EnvVar.MESHROOM_TEMP_PATH)
-    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
-    return os.path.join(tmpFolder, f"meshroom_{timestamp}{MESHROOM_PROJECT_EXTENSION}")
+    # With the seconds: two projects saved in the same minute must not overwrite each other
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    return os.path.join(tmpFolder, f"{name}_{timestamp}{MESHROOM_PROJECT_EXTENSION}")
 
 
 class Graph(BaseObject):

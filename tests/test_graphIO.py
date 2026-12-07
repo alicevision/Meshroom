@@ -341,6 +341,40 @@ class TestGraphSave:
         otherGraph.load(otherGraphFilepath)
         assertPathsAreEqual(otherGraph.cacheDir, os.path.join(tmp_path, cacheFolderName))
 
+    def test_cacheDirBeforeSave(self, tmp_path):
+        """ A cache directory set before the graph is saved is kept when it is saved, and can be reset. """
+        graph = Graph("")
+        with pytest.raises(RuntimeError):
+            graph.setExplicitCacheDir("relative")
+        newCacheDir = tmp_path / "cache"
+        graph.setExplicitCacheDir(str(newCacheDir))
+        assert graph.hasExplicitCacheDir
+        assertPathsAreEqual(graph.cacheDir, newCacheDir)
+
+        (tmp_path / "project").mkdir()
+        graph.save(str(tmp_path / "project" / "graph.mg"))
+        assertPathsAreEqual(graph.cacheDir, newCacheDir)
+        otherGraph = Graph("")
+        otherGraph.load(graph.filepath)
+        assert otherGraph.hasExplicitCacheDir
+        assertPathsAreEqual(otherGraph.cacheDir, newCacheDir)
+        # Kept when the loaded graph is saved again, or saved in another folder
+        otherGraph.save()
+        (tmp_path / "other").mkdir()
+        otherGraph.save(str(tmp_path / "other" / "graph.mg"))
+        for path in (graph.filepath, otherGraph.filepath):
+            loaded = Graph("")
+            loaded.load(path)
+            assert loaded.hasExplicitCacheDir
+            assertPathsAreEqual(loaded.cacheDir, newCacheDir)
+            assert loaded._relativeCacheDir == os.path.relpath(newCacheDir, os.path.dirname(path))
+
+        unsaved = Graph("")
+        unsaved.setExplicitCacheDir(str(newCacheDir))
+        unsaved.setDefaultCacheDir()
+        assert not unsaved.hasExplicitCacheDir
+        assert unsaved.cacheDir == ""
+
 
 class TestGraphPartialSerialization:
     def test_emptyGraph(self):

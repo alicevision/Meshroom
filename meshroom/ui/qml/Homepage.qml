@@ -327,6 +327,15 @@ Page {
             root.executeAfterFrameRendered(function() { action(mainStack.currentItem) })
     }
 
+    // Read the recent projects again while the homepage is shown, to follow the computations started from this
+    // Meshroom or elsewhere (farm, command line): only the changed projects are updated
+    Timer {
+        interval: 10000
+        repeat: true
+        running: root.visible
+        onTriggered: MeshroomApp.recentProjects.refresh()
+    }
+
     // Read the recent projects again each time the homepage is shown, to show their current status
     StackView.onActivated: {
         MeshroomApp.recentProjects.refresh()
@@ -355,9 +364,10 @@ Page {
             sequence: "Ctrl+" + (index + 1)
             enabled: root.visible && !root.isLoading && index < MeshroomApp.recentProjects.projects.length
             onActivated: {
-                const path = MeshroomApp.recentProjects.projects[index]["path"]
+                const model = projectsGrid.model
                 // Index of its card in the filtered grid (-1 when hidden by the filter), to show it loading
-                root.openProjectAt(projectsGrid.model.findIndex(p => p["path"] === path), path)
+                root.openProjectAt(model.mapFromSource(model.sourceModel.index(index, 0)).row,
+                                   MeshroomApp.recentProjects.projects[index]["path"])
             }
         }
     }
@@ -805,7 +815,13 @@ Page {
                         // Thumbnail, borders, the project name and its pipeline and date
                         cellHeight: Math.round((cardWidth - 2) * 3 / 4) + 2 + 57 + gap
 
-                        model: MeshroomApp.recentProjects.projects.filter(p => root.projectMatches(p, root.projectFilters[root.projectFilter]))
+                        // Filtered in Python: the cards are updated in place when their project is read again
+                        model: MeshroomApp.recentProjects.filteredProjects
+                        Binding {
+                            target: MeshroomApp.recentProjects.filteredProjects
+                            property: "statuses"
+                            value: root.projectFilters[root.projectFilter]["statuses"]
+                        }
 
                         // Update grid item when corresponding thumbnail is computed
                         Connections {
@@ -829,15 +845,15 @@ Page {
                         delegate: ProjectCard {
                             width: projectsGrid.cardWidth
                             height: projectsGrid.cellHeight - projectsGrid.gap
-                            project: modelData
+                            project: model.project
                             cardIndex: index
                             loading: root.isLoading && index === projectsGrid.loadingIndex
-                            selected: modelData["path"] === root.selectedPath
+                            selected: project["path"] === root.selectedPath
                             opacity: (!root.isLoading || loading) ? 1.0 : 0.4
 
-                            onSelectRequested: root.selectProject(modelData["path"])
-                            onOpenRequested: root.openProjectAt(index, modelData["path"])
-                            onRemoveRequested: MeshroomApp.removeRecentProjectFile(modelData["path"])
+                            onSelectRequested: root.selectProject(project["path"])
+                            onOpenRequested: root.openProjectAt(index, project["path"])
+                            onRemoveRequested: MeshroomApp.removeRecentProjectFile(project["path"])
                         }
                     }
                 }

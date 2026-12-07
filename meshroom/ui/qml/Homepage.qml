@@ -120,9 +120,7 @@ Page {
     }
 
     onVisibleChanged: {
-        logo.playing = false
         if (visible) {
-            logo.playing = true
             isLoading = false
             loadingPipeline = undefined
             projectsGrid.loadingIndex = -1
@@ -177,6 +175,20 @@ Page {
                         y: 18 - 261 * scale_
                         smooth: true
                         source: "../img/meshroom-anim-once.gif"
+                        // Play the animation only once per session, not each time we go back to the homepage:
+                        // the UI is often blocked at that time, which would freeze the animation midway
+                        Component.onCompleted: {
+                            if (_window.homepageLogoPlayed) {
+                                playing = false
+                                currentFrame = frameCount - 1
+                            }
+                            _window.homepageLogoPlayed = true
+                        }
+                        // AnimatedImage loops on this GIF (it has no loop count): stop on its last frame
+                        onCurrentFrameChanged: {
+                            if (currentFrame === frameCount - 1)
+                                playing = false
+                        }
                     }
                     Label {
                         id: versionLabel

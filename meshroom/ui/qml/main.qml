@@ -16,6 +16,8 @@ ApplicationWindow {
     visible: true
 
     property bool isClosing: false
+    // Whether the homepage logo animation has already been played in this session
+    property bool homepageLogoPlayed: false
 
     title: {
         var t = (_currentScene && _currentScene.graph && _currentScene.graph.filepath) ? _currentScene.graph.filepath : "Untitled"

@@ -6,6 +6,8 @@ import QtQuick.Dialogs
 
 import Qt.labs.platform as Platform
 
+import Controls 1.0
+
 ApplicationWindow {
     id: _window
 
@@ -116,6 +118,21 @@ ApplicationWindow {
         }
     }
 
+    // Show the busy indicator over the window, then run `action` once it is displayed:
+    // its animation keeps running while `action` blocks the UI thread
+    function runBusy(action) {
+        busyOverlay.visible = true
+        function onFrame() {
+            _window.frameSwapped.disconnect(onFrame)
+            try {
+                action()
+            } finally {
+                busyOverlay.visible = false
+            }
+        }
+        _window.frameSwapped.connect(onFrame)
+    }
+
     // Check if document has been saved
     function ensureSaved(callback)
     {
@@ -164,6 +181,25 @@ ApplicationWindow {
         popEnter: Transition {}
         replaceEnter: Transition {}
         replaceExit: Transition {}
+    }
+
+    Rectangle {
+        id: busyOverlay
+        anchors.fill: parent
+        visible: false
+        color: Qt.rgba(0, 0, 0, 0.4)
+        // Block the inputs while busy
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+        }
+        MeshroomBusyIndicator {
+            anchors.centerIn: parent
+            width: 96
+            height: 96
+            running: busyOverlay.visible
+        }
     }
 
     background: MouseArea {

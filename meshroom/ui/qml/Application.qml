@@ -547,7 +547,18 @@ Page {
         canCopy: false
         standardButtons: Dialog.NoButton
 
-        detailedText:  "Extracting images metadata and creating Camera intrinsics..."
+        RowLayout {
+            spacing: 12
+            MeshroomBusyIndicator {
+                implicitWidth: 28
+                implicitHeight: 28
+            }
+            Label {
+                text: "Extracting images metadata and creating Camera intrinsics..."
+                Layout.minimumWidth: 440
+                wrapMode: Text.WordWrap
+            }
+        }
         ProgressBar {
             indeterminate: true
             Layout.fillWidth: true
@@ -684,11 +695,13 @@ Page {
                 if (!ensureNotComputing())
                     return
                 ensureSaved(function() {
-                    _currentScene.clear()
-                    if (mainStack.depth == 1)
-                        mainStack.replace("Homepage.qml")
-                    else
-                        mainStack.pop()
+                    _window.runBusy(function() {
+                        _currentScene.clear()
+                        if (mainStack.depth == 1)
+                            mainStack.replace("Homepage.qml")
+                        else
+                            mainStack.pop()
+                    })
                 })
             }
         }

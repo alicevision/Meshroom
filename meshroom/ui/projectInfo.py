@@ -1,10 +1,12 @@
-""" Recent projects for the UI: the info of each project file shown on the homepage (source template, image count,
-thumbnail, computation status), read in a thread without building the graph: the project file is read as JSON and
-the status files of its nodes are read from the cache folder.
+""" Recent projects for the UI: the info of each project file shown on the homepage (source template, images,
+inputs and outputs, computation status), read in a thread without building the graph: the project file is read as
+JSON, with the node descriptions for the output attributes, and the status files of its nodes are read from the cache
+folder.
 """
 import json
 import logging
 import os
+import re
 from enum import Enum
 from threading import Thread
 from typing import Callable, Dict, Iterable, List, Optional
@@ -12,6 +14,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 from PySide6.QtCore import QObject, Signal, Slot, Property
 
 from meshroom.core import cacheFolderName, pluginManager
+from meshroom.core.attribute import Attribute
 from meshroom.core.desc import MrNodeType
 from meshroom.core.graphIO import GraphIO
 
@@ -34,6 +37,12 @@ class ProjectStatus:
 
 # Chunk statuses that set the status of a whole node, by priority: a node with a chunk still running is running
 _NODE_STATUS_PRIORITY = ("ERROR", "RUNNING", "SUBMITTED", "STOPPED", "KILLED")
+
+
+def nodeDescClass(nodeType: str) -> Optional[type]:
+    """ Return the description class of the node type `nodeType`, None if it is unknown (missing plugin). """
+    provider = pluginManager.getNodeDescProviders().get(nodeType)
+    return provider.nodeDescClass if provider else None
 
 
 def isComputableNodeType(nodeType: str) -> bool:
@@ -101,36 +110,41 @@ def nodeStatus(nodeFolder: str) -> dict:
     return {"status": status, "execMode": execMode, "chunks": len(chunks), "doneChunks": doneChunks}
 
 
-def projectStatus(filepath: str, header: dict, graph: dict, isComputable: Callable[[str], bool]) -> dict:
-    """ Return the computation status of a project from the status files of its computable nodes.
+def nodeUid(data: dict) -> str:
+    """ Return the uid of a node as serialized in `data`, "" if it has none. """
+    uid = data.get("uid")
+    # Files older than version 2.0 store the uid as "uids": {"0": uid} (see Graph._normalizeGraphContent)
+    uids = data.get("uids")
+    if uid is None and isinstance(uids, dict):
+        uid = uids.get("0")
+    return uid if isinstance(uid, str) else ""
 
-    Args:
-        filepath: the project file.
-        header: the header of the project file.
-        graph: the graph of the project file ({node name: node data dict}).
-        isComputable: returns whether a node type is computed (False for backdrops, init nodes...).
+
+def nodeStatuses(cacheDir: str, graph: dict, isComputable: Callable[[str], bool]) -> Dict[str, dict]:
+    """ Return the `nodeStatus` of the computable nodes of `graph` ({node name: node data dict}) by name, read from
+    `cacheDir`. `isComputable` returns whether a node type is computed (False for backdrops, init nodes...). """
+    nodes = {}
+    for name, data in graph.items():
+        nodeType, uid = data.get("nodeType"), nodeUid(data)
+        if not isinstance(nodeType, str) or not uid or not isComputable(nodeType):
+            continue
+        nodes[name] = nodeStatus(os.path.join(cacheDir, nodeType, uid))
+    return nodes
+
+
+def projectStatus(nodes: Dict[str, dict]) -> dict:
+    """ Return the computation status of a project from the `nodeStatuses` of its computable nodes.
 
     Returns:
         dict: {"status": a ProjectStatus, "onFarm": bool, "computedNodes": int, "totalNodes": int,
-               "progress": computed chunks / total chunks (0 to 1), "failedNode": name of a failed node or ""}
+               "progress": computed chunks / total chunks (0 to 1), "failedNode": name of a failed node or "",
+               "failedNodes": names of all the failed nodes}
     """
-    cacheDir = cacheDirectory(filepath, header)
-    nodes = {}
-    for name, data in graph.items():
-        nodeType, uid = data.get("nodeType"), data.get("uid")
-        # Files older than version 2.0 store the uid as "uids": {"0": uid} (see Graph._normalizeGraphContent)
-        uids = data.get("uids")
-        if uid is None and isinstance(uids, dict):
-            uid = uids.get("0")
-        if not isinstance(nodeType, str) or not isinstance(uid, str) or not uid or not isComputable(nodeType):
-            continue
-        nodes[name] = nodeStatus(os.path.join(cacheDir, nodeType, uid))
-
     statuses = [n["status"] for n in nodes.values()]
     computedNodes = statuses.count("SUCCESS")
     chunks = sum(n["chunks"] for n in nodes.values())
-    failedNode = next((name for name, n in nodes.items() if n["status"] == "ERROR"), "")
-    if failedNode:
+    failedNodes = [name for name, n in nodes.items() if n["status"] == "ERROR"]
+    if failedNodes:
         status = ProjectStatus.FAILED
     elif "RUNNING" in statuses:
         status = ProjectStatus.RUNNING
@@ -148,21 +162,115 @@ def projectStatus(filepath: str, header: dict, graph: dict, isComputable: Callab
         "computedNodes": computedNodes,
         "totalNodes": len(nodes),
         "progress": sum(n["doneChunks"] for n in nodes.values()) / chunks if chunks else 0.0,
-        "failedNode": failedNode,
+        "failedNode": failedNodes[0] if failedNodes else "",
+        "failedNodes": failedNodes,
     }
 
 
-def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isComputableNodeType) -> Optional[Dict]:
+def nodeLabel(name: str, data: dict) -> str:
+    """ Return the label of a node as serialized in `data`: the one set by the user, or its name. """
+    internalInputs = data.get("internalInputs")
+    label = internalInputs.get("label") if isinstance(internalInputs, dict) else None
+    return label if isinstance(label, str) and label else name
+
+
+def imageNodes(graph: dict) -> List[dict]:
+    """ Return the CameraInit nodes of `graph`, with the paths of the images of their "viewpoints":
+    [{"name", "label", "images"}]. """
+    nodes = []
+    for name, data in graph.items():
+        if data.get("nodeType") != "CameraInit":
+            continue
+        inputs = data.get("inputs")
+        # Not serialized when empty (templates)
+        viewpoints = inputs.get("viewpoints") if isinstance(inputs, dict) else None
+        viewpoints = viewpoints if isinstance(viewpoints, list) else []
+        images = [v["path"] for v in viewpoints if isinstance(v, dict) and isinstance(v.get("path"), str) and v["path"]]
+        nodes.append({"name": name, "label": nodeLabel(name, data), "images": images})
+    return nodes
+
+
+def outputPath(cacheDir: str, data: dict, attributeName: str) -> str:
+    """ Return the path of the output `attributeName` of the node serialized in `data`, evaluated as when the graph is
+    loaded (see BaseNode._buildExpVars) with the serialized values of its inputs, "" if it cannot be evaluated. """
+    outputs, inputs = data.get("outputs"), data.get("inputs")
+    expression = outputs.get(attributeName) if isinstance(outputs, dict) else None
+    if not isinstance(expression, str):
+        return ""
+    nodeType, uid = data.get("nodeType", ""), nodeUid(data)
+    variables = {f"{name}Value": value for name, value in (inputs if isinstance(inputs, dict) else {}).items()
+                 if isinstance(value, (str, int, float))}
+    variables.update({"uid": uid, "nodeType": nodeType, "cache": cacheDir,
+                      "nodeCacheFolder": f"{cacheDir}/{nodeType}/{uid}"})
+    try:
+        return expression.format(**variables)
+    except (KeyError, ValueError, IndexError, AttributeError):
+        return ""
+
+
+def viewerType(descClass: Optional[type], attributeName: str, path: str) -> str:
+    """ Return the viewer that can display the output `attributeName` of a node type ("2d", "3d"), "" if none:
+    same rules as Attribute._is2dDisplayable / _is3dDisplayable. """
+    attributeDesc = next((a for a in descClass.outputs if a.name == attributeName), None) if descClass else None
+    semantic = attributeDesc.semantic if attributeDesc else ""
+    if semantic in Attribute.VALID_IMAGE_SEMANTICS:
+        return "2d"
+    if semantic == "3d" or any(extension in path for extension in Attribute.VALID_3D_EXTENSIONS):
+        return "3d"
+    return ""
+
+
+def graphOutputs(graph: dict, cacheDir: str, statuses: Dict[str, dict],
+                 getNodeDesc: Callable[[str], Optional[type]]) -> List[dict]:
+    """ Return the `graphIOAttributes` of the GraphOutput node, with the output they are connected to: "node" (its
+    node name, "" if not connected), "path" (see `outputPath`), "computed" (whether its node is computed according to
+    the `nodeStatuses` `statuses`), "viewer" (see `viewerType`). """
+    attributes = graphIOAttributes(graph, "GraphOutput", "outs")
+    for attribute in attributes:
+        link = re.match(r"^{(\w+)\.(\w+)}$", attribute["value"]) if isinstance(attribute["value"], str) else None
+        source = graph.get(link.group(1)) if link else None
+        if source is None:
+            attribute.update({"node": "", "path": "", "computed": False, "viewer": ""})
+            continue
+        path = outputPath(cacheDir, source, link.group(2))
+        attribute.update({"node": link.group(1), "path": path,
+                          "computed": statuses.get(link.group(1), {}).get("status") == "SUCCESS",
+                          "viewer": viewerType(getNodeDesc(source.get("nodeType", "")), link.group(2), path)})
+    return attributes
+
+
+def graphIOAttributes(graph: dict, nodeType: str, anySetName: str) -> List[dict]:
+    """ Return the attributes exposed by the first node of type `nodeType` (GraphInput or GraphOutput) in `graph`,
+    as serialized in the children of its `anySetName` AnySet: [{"name", "label", "type", "value"}].
+    The value of a connected attribute is its link (e.g. "{Meshing_1.output}").
+    """
+    for node in graph.values():
+        if node.get("nodeType") != nodeType or not isinstance(node.get("inputs"), dict):
+            continue
+        anySet = node["inputs"].get(anySetName)
+        children = anySet.get("children") if isinstance(anySet, dict) else None
+        if not isinstance(children, list):
+            return []
+        return [{"name": c.get("name", ""), "label": c.get("label") or c.get("name", ""), "type": c.get("type", ""),
+                 "value": c.get("value")} for c in children if isinstance(c, dict)]
+    return []
+
+
+def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isComputableNodeType,
+                    getNodeDesc: Callable[[str], Optional[type]] = nodeDescClass) -> Optional[Dict]:
     """ Return the summary of the project at `filepath` shown on the homepage, read as JSON without building its graph.
 
     Args:
         filepath: the project file.
-        isComputable: returns whether a node type is computed (see `projectStatus`).
+        isComputable: returns whether a node type is computed (see `nodeStatuses`).
+        getNodeDesc: returns the description class of a node type, None if unknown.
 
     Returns:
-        dict: {"sourceTemplate": {"name", "plugin"} or None, "imageCount": int, "thumbnail": path of the first
-               image or "", "modified": modification time in ms since epoch} and the `projectStatus` keys;
-               None if the file cannot be read.
+        dict: {"sourceTemplate": {"name", "plugin"} or None, "imageCount": int, "thumbnail": path of the first image or
+               "", "modified": modification time in ms since epoch, "cacheDir": the cache folder, "explicitCacheDir":
+               the cache folder if it is not the default one, "nodeCount": the number of nodes, "imageNodes": the
+               `imageNodes`, "graphInputs": the `graphIOAttributes` of the GraphInput node, "graphOutputs": the
+               `graphOutputs`} and the `projectStatus` keys; None if the file cannot be read.
     """
     try:
         modified = int(os.path.getmtime(filepath) * 1000)
@@ -179,22 +287,22 @@ def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isCompu
     if not isinstance(header, dict) or not isinstance(graph, dict):
         return None
 
-    info = {"sourceTemplate": None, "imageCount": 0, "thumbnail": "", "modified": modified}
+    cacheDir = cacheDirectory(filepath, header)
+    defaultCacheDir = os.path.join(os.path.dirname(os.path.abspath(filepath)), cacheFolderName)
+    info = {"sourceTemplate": None, "modified": modified, "cacheDir": cacheDir,
+            "explicitCacheDir": cacheDir if cacheDir != defaultCacheDir else ""}
     sourceTemplate = header.get(GraphIO.Keys.SourceTemplate)
     if isinstance(sourceTemplate, dict) and isinstance(sourceTemplate.get("name"), str) and sourceTemplate["name"]:
         info["sourceTemplate"] = sourceTemplate
     graph = {name: data for name, data in graph.items() if isinstance(data, dict)}
-    # Images are listed in the "viewpoints" of the input nodes (CameraInit or alike)
-    for node in graph.values():
-        inputs = node.get("inputs")
-        viewpoints = inputs.get("viewpoints") if isinstance(inputs, dict) else None
-        if not isinstance(viewpoints, list):
-            continue
-        info["imageCount"] += len(viewpoints)
-        firstPath = viewpoints[0].get("path") if viewpoints and isinstance(viewpoints[0], dict) else None
-        if isinstance(firstPath, str) and not info["thumbnail"]:
-            info["thumbnail"] = firstPath
-    info.update(projectStatus(filepath, header, graph, isComputable))
+    info["nodeCount"] = len(graph)
+    info["imageNodes"] = imageNodes(graph)
+    info["imageCount"] = sum(len(node["images"]) for node in info["imageNodes"])
+    info["thumbnail"] = next((node["images"][0] for node in info["imageNodes"] if node["images"]), "")
+    info["graphInputs"] = graphIOAttributes(graph, "GraphInput", "ins")
+    statuses = nodeStatuses(cacheDir, graph, isComputable)
+    info["graphOutputs"] = graphOutputs(graph, cacheDir, statuses, getNodeDesc)
+    info.update(projectStatus(statuses))
     return info
 
 
@@ -235,7 +343,7 @@ class RecentProjects(QObject):
         """
         Return the entry of the project file at `path`: {"path", "reading" (True until the file is read), "status"
         (FileStatus value), "thumbnail", "info" (see `readProjectInfo`), "pipeline" (the label of the template it was
-        created from, empty if unknown), "pipelineColor" (the color of the template category)}.
+        created from, empty if unknown), "pipelineColor" (the color of the template category), "pipelineDescription"}.
         `file` is the result of `readProjectFile`, None if the file is not read yet: it is assumed to exist until then.
         The template is matched by its key only: templates of different plugins sharing a key are not told apart.
         """
@@ -250,6 +358,7 @@ class RecentProjects(QObject):
             "info": info,
             "pipeline": template["label"] if template else "",
             "pipelineColor": template["color"] if template else "",
+            "pipelineDescription": template.get("description", "") if template else "",
         }
 
     def setPaths(self, paths: Iterable[str], readPaths: Optional[Iterable[str]] = None) -> None:

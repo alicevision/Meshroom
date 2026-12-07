@@ -5,7 +5,7 @@ import pytest
 
 # projectInfo imports PySide6 (Qt model): skip when it is not available
 projectInfo = pytest.importorskip("meshroom.ui.projectInfo", exc_type=ImportError)
-from meshroom.core import cacheFolderName  # noqa: E402
+from meshroom.core import cacheFolderName, desc  # noqa: E402
 
 FileStatus = projectInfo.FileStatus
 ProjectStatus = projectInfo.ProjectStatus
@@ -51,6 +51,75 @@ def test_readProjectInfo(tmp_path):
     assert info["status"] == ProjectStatus.NOT_COMPUTED
     # The backdrop is not computed
     assert (info["computedNodes"], info["totalNodes"]) == (0, 2)
+    assert info["imageNodes"] == [{"name": "CameraInit_1", "label": "CameraInit_1", "images": ["/img/a.jpg", "/img/b.jpg"]}]
+    assert info["nodeCount"] == 3
+    assert info["graphInputs"] == info["graphOutputs"] == []
+    assert (info["cacheDir"], info["explicitCacheDir"]) == (os.path.join(str(tmp_path), cacheFolderName), "")
+
+
+def test_projectInfoGraphIO(tmp_path):
+    graph = dict(GRAPH)
+    graph["GraphInput_1"] = {"nodeType": "GraphInput", "inputs": {"ins": {"expanded": True, "children": [
+        {"name": "scale", "label": "Scale", "type": "FloatParam", "value": 2.0}, "invalid"]}}}
+    graph["GraphOutput_1"] = {"nodeType": "GraphOutput", "inputs": {"outs": {"children": [
+        {"name": "output", "type": "File", "value": "{FeatureExtraction_1.output}"}]}}}
+    info = readProjectInfo(writeProject(tmp_path, graph))
+    assert info["graphInputs"] == [{"name": "scale", "label": "Scale", "type": "FloatParam", "value": 2.0}]
+    # The label defaults to the name
+    assert info["graphOutputs"] == [{"name": "output", "label": "output", "type": "File",
+                                     "value": "{FeatureExtraction_1.output}", "node": "FeatureExtraction_1",
+                                     "path": "", "computed": False, "viewer": ""}]
+
+
+class FakeDescs:
+    """ Node descriptions of the output tests. """
+    class Mesher(desc.Node):
+        inputs = [desc.StringParam(name="format", label="Format", description="", value="obj")]
+        outputs = [desc.File(name="mesh", label="Mesh", description="", value="{nodeCacheFolder}/mesh.{formatValue}"),
+                   desc.File(name="image", label="Image", description="", value="{nodeCacheFolder}/a.exr",
+                             semantic="image"),
+                   desc.File(name="log", label="Log", description="", value="{nodeCacheFolder}/log.txt")]
+
+    @classmethod
+    def get(cls, nodeType):
+        return {"Mesher": cls.Mesher}.get(nodeType)
+
+
+def test_projectInfoImageNodes(tmp_path):
+    graph = {
+        "CameraInit_1": {"nodeType": "CameraInit", "internalInputs": {"label": "Shot"},
+                         "inputs": {"viewpoints": [{"path": "/img/a.jpg"}]}},
+        # Without images, as in a template
+        "CameraInit_2": {"nodeType": "CameraInit"},
+        # Only the CameraInit nodes hold the input images
+        "Other_1": {"nodeType": "Other", "inputs": {"viewpoints": [{"path": "/img/b.jpg"}]}},
+    }
+    info = readProjectInfo(writeProject(tmp_path, graph))
+    assert info["imageNodes"] == [{"name": "CameraInit_1", "label": "Shot", "images": ["/img/a.jpg"]},
+                                  {"name": "CameraInit_2", "label": "CameraInit_2", "images": []}]
+    assert info["imageCount"] == 1
+
+
+def test_projectInfoOutputs(tmp_path):
+    cacheDir = tmp_path / "cache"
+    graph = {
+        "Mesher_1": {"nodeType": "Mesher", "uid": "m1", "inputs": {"format": "abc"},
+                     "outputs": {"mesh": "{nodeCacheFolder}/mesh.{formatValue}", "image": "{nodeCacheFolder}/a.exr",
+                                 "log": "{nodeCacheFolder}/log.txt", "bad": "{unknown}"}},
+        "GraphOutput_1": {"nodeType": "GraphOutput", "inputs": {"outs": {"children": [
+            {"name": name, "type": "File", "value": "{Mesher_1." + name + "}"} for name in ("mesh", "image", "log", "bad")]}}},
+    }
+    header = {"cacheDir": {"absoluteCacheDir": str(cacheDir), "relativeCacheDir": "../cache"}}
+    os.makedirs(cacheDir / "Mesher" / "m1")
+    with open(cacheDir / "Mesher" / "m1" / "0.status", "w") as file:
+        json.dump({"status": "SUCCESS"}, file)
+    info = projectInfo.readProjectInfo(writeProject(tmp_path, graph, header), isComputable, FakeDescs.get)
+
+    assert info["explicitCacheDir"] == str(cacheDir)
+    outputs = {o["name"]: (o["path"], o["computed"], o["viewer"]) for o in info["graphOutputs"]}
+    nodeFolder = f"{cacheDir}/Mesher/m1"
+    assert outputs == {"mesh": (nodeFolder + "/mesh.abc", True, "3d"), "image": (nodeFolder + "/a.exr", True, "2d"),
+                       "log": (nodeFolder + "/log.txt", True, ""), "bad": ("", True, "")}
 
 
 def test_projectInfoStatuses(tmp_path):
@@ -72,6 +141,7 @@ def test_projectInfoStatuses(tmp_path):
     info = readProjectInfo(path)
     assert info["status"] == ProjectStatus.FAILED
     assert info["failedNode"] == "FeatureExtraction_1"
+    assert info["failedNodes"] == ["FeatureExtraction_1"]
 
     writeStatus(tmp_path, "FeatureExtraction", "u2", "1.status", "SUCCESS")
     info = readProjectInfo(path)
@@ -147,7 +217,8 @@ def test_readProjectFileStatuses(tmp_path):
     path = writeProject(tmp_path, {"A": 3, "B": {"inputs": {"viewpoints": [3]}}})
     result = projectInfo.readProjectFile(path)
     assert result["status"] == FileStatus.EXISTS.value
-    assert (result["info"]["imageCount"], result["info"]["thumbnail"]) == (1, "")
+    # A viewpoint without path is not an image
+    assert (result["info"]["imageCount"], result["info"]["thumbnail"]) == (0, "")
 
 
 def test_unknownNodeTypesAreComputable():
@@ -200,7 +271,7 @@ def test_recentProjectsDropStaleReads(tmp_path, recentProjects):
     recentProjects.setPaths([path, other])
     firstRead = DeferredThread.started.pop()
     # The project is added again (e.g. saved with more images) while the first read is still running
-    writeProject(tmp_path, {"CameraInit_1": {"inputs": {"viewpoints": [{"path": "/img/c.jpg"}]}}})
+    writeProject(tmp_path, {"CameraInit_1": {"nodeType": "CameraInit", "inputs": {"viewpoints": [{"path": "/img/c.jpg"}]}}})
     recentProjects.setPaths([path, other], [path])
     DeferredThread.started.pop()()
     firstRead()

@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, Signal, Slot, Property
 import meshroom.core
 from meshroom.core.graphIO import getTemplateInfo
 from meshroom.env import meshroomFolder
+from meshroom.ui.projectInfo import readProjectInfo
 from meshroom.ui.components.materialIcons import readMaterialIcons
 
 # Names of all the MaterialIcons, read from the icon font
@@ -335,6 +336,12 @@ class PipelineTemplates(QObject):
         usedCategories = sorted(t["category"] for t in self._getTemplates()
                                 if t["category"].lower() != DEFAULT_CATEGORY.lower())
         return mergeCategories(self._categoryColors.keys(), usedCategories)
+
+    @Slot(str, result="QVariant")
+    def fileInfo(self, path: str) -> dict:
+        """ Return the `projectInfo.readProjectInfo` of the template file at `path` (images, inputs, outputs), read
+        without building its graph; empty if it cannot be read. """
+        return readProjectInfo(path) or {}
 
     @Slot(int, "QVariantList", result="QVariantList")
     def layoutCategories(self, columns: int, expanded: List[str]) -> List[List[dict]]:

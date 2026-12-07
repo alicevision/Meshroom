@@ -17,6 +17,16 @@ import Docking 1.0
 Page {
     id: root
 
+    // Show `attribute` of the current scene in the 2D or 3D viewer (from the homepage)
+    function viewAttributeInViewer(attribute) {
+        workspaceView.viewAttributeInViewer(null, attribute)
+    }
+
+    // Compute the whole graph, as the Compute button
+    function compute() {
+        computeManager.compute(null)
+    }
+
     property alias computingAtExitDialog: computingAtExitDialog
     property alias unsavedDialog: unsavedDialog
     property alias workspaceView: workspaceView

@@ -17,6 +17,7 @@ from meshroom.core import cacheFolderName, pluginManager
 from meshroom.core.attribute import Attribute
 from meshroom.core.desc import MrNodeType
 from meshroom.core.graphIO import GraphIO
+from meshroom.env import EnvVar
 
 
 class FileStatus(Enum):
@@ -306,6 +307,12 @@ def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isCompu
     return info
 
 
+def isTemporaryProject(path: str) -> bool:
+    """ Return whether the project at `path` is in the temporary folder (MESHROOM_TEMP_PATH): computed before being
+    saved by the user (see UIGraph.saveAsTemp). """
+    return os.path.dirname(os.path.abspath(path)) == os.path.abspath(EnvVar.get(EnvVar.MESHROOM_TEMP_PATH))
+
+
 def readProjectFile(path: str) -> dict:
     """ Return {"status": the FileStatus value of the project file at `path`, "info": its `readProjectInfo`, empty
     if it cannot be read}. Slow on network storage: called from a thread. """
@@ -343,7 +350,8 @@ class RecentProjects(QObject):
         """
         Return the entry of the project file at `path`: {"path", "reading" (True until the file is read), "status"
         (FileStatus value), "thumbnail", "info" (see `readProjectInfo`), "pipeline" (the label of the template it was
-        created from, empty if unknown), "pipelineColor" (the color of the template category), "pipelineDescription"}.
+        created from, empty if unknown), "pipelineColor" (the color of the template category), "pipelineDescription",
+        "temporary" (whether it is in the temporary folder, see `isTemporaryProject`)}.
         `file` is the result of `readProjectFile`, None if the file is not read yet: it is assumed to exist until then.
         The template is matched by its key only: templates of different plugins sharing a key are not told apart.
         """
@@ -359,6 +367,7 @@ class RecentProjects(QObject):
             "pipeline": template["label"] if template else "",
             "pipelineColor": template["color"] if template else "",
             "pipelineDescription": template.get("description", "") if template else "",
+            "temporary": isTemporaryProject(path),
         }
 
     def setPaths(self, paths: Iterable[str], readPaths: Optional[Iterable[str]] = None) -> None:

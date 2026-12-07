@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
+import Qt.labs.platform as Platform
+
 import Utils 1.0
 import MaterialIcons 2.2
 import Controls 1.0
@@ -9,6 +11,9 @@ import Home 1.0
 
 Page {
     id: root
+
+    // Used by main.qml (ensureSaved): a project loaded by the side panel can be modified
+    property alias unsavedDialog: unsavedDialog
 
     property bool isLoading: false
     // Path of the pipeline being loaded ("" for an empty project), undefined when none
@@ -25,6 +30,35 @@ Page {
         { "label": "Failed", "icon": "error_outline", "statuses": ["failed"] }
     ]
     property bool pipelinesExpanded: true
+    // Path of the project shown in the side panel, "" when none
+    property string selectedPath: ""
+    readonly property var selectedProject: MeshroomApp.recentProjects.projects.find(p => p["path"] === selectedPath)
+    // Path of the pipeline template whose new project is shown in the side panel, "" when none
+    property string selectedTemplate: ""
+    // Called with the graph editor page once the project of the side panel is opened in it (show a result, compute)
+    property var afterOpen: null
+    // Template of the new project in the current scene, "" when none
+    property string loadedTemplate: ""
+    // Open the new project in the graph editor once loaded (pipeline double-clicked while loading)
+    property bool openTemplateWhenLoaded: false
+    readonly property bool templateLoaded: selectedTemplate !== "" && loadedTemplate === selectedTemplate && !_currentScene.graph.filepath
+    // Project shown in the side panel: the selected recent project, or the new project from the selected template,
+    // read from the template file
+    readonly property var panelProject: {
+        if (!selectedTemplate)
+            return selectedProject
+        const template = MeshroomApp.pipelineTemplates.templates.find(t => t["path"] === selectedTemplate) || {}
+        const info = Object.assign(MeshroomApp.pipelineTemplates.fileInfo(selectedTemplate), { "status": "notComputed" })
+        return { "path": "", "status": 1, "reading": false, "info": info,
+                 "pipeline": template["label"] || "", "pipelineColor": template["color"] || "",
+                 "pipelineDescription": template["description"] || "", "temporary": false }
+    }
+    // The graph of the selected project or template is being loaded in the current scene
+    property bool graphLoading: false
+
+    function isLoaded(path) {
+        return !!path && _currentScene.graph.filepath === path
+    }
 
     function projectMatches(project, filter) {
         return filter["statuses"].length === 0 || filter["statuses"].indexOf(project["info"]["status"]) >= 0
@@ -93,7 +127,8 @@ Page {
 
     function openProject(path) {
         mainStack.push("Application.qml")
-        if (_currentScene.load(path)) {
+        // The project may already be loaded by the side panel, with its modifications
+        if (root.isLoaded(path) || _currentScene.load(path)) {
             MeshroomApp.addRecentProjectFile(path)
         } else {
             root.isLoading = false
@@ -101,22 +136,179 @@ Page {
         }
     }
 
+    // Call `action`, which replaces the current scene by the project at `path` (undefined for another one), once the
+    // modifications of the current one are saved or discarded
+    function replaceScene(path, action) {
+        if (root.isLoaded(path))
+            action()
+        else
+            ensureSaved(action)
+    }
+
     // Create a project from the pipeline template at `path`, an empty project if `path` is empty
     function newProject(path) {
-        root.isLoading = true
-        root.loadingPipeline = path
-        root.executeAfterFrameRendered(function() {
-            mainStack.push("Application.qml")
-            _currentScene.new(path)
+        root.replaceScene(undefined, function() {
+            root.isLoading = true
+            root.loadingPipeline = path
+            root.executeAfterFrameRendered(function() {
+                mainStack.push("Application.qml")
+                _currentScene.new(path)
+            })
         })
     }
 
     function openProjectAt(index, path) {
         if (root.isLoading)
             return
-        root.isLoading = true
-        projectsGrid.loadingIndex = index
-        root.executeAfterFrameRendered(openProject, path)
+        root.replaceScene(path, function() {
+            root.isLoading = true
+            projectsGrid.loadingIndex = index
+            root.executeAfterFrameRendered(openProject, path)
+        })
+    }
+
+    // Show the project at `path` in the side panel, from its project file: its graph is loaded only for the actions
+    // that need it (see withSelectedGraph)
+    function selectProject(path) {
+        root.selectedTemplate = ""
+        root.selectedPath = path
+    }
+
+    // Load the graph of the selected project, or the new project of the selected template, in the current scene if it
+    // is not loaded yet, then call `action`
+    function withSelectedGraph(action) {
+        if (root.selectedTemplate) {
+            root.loadSelectedTemplate(action)
+            return
+        }
+        const path = root.selectedPath
+        if (!path)
+            return
+        root.replaceScene(path, function() {
+            if (root.isLoaded(path)) {
+                action()
+                return
+            }
+            root.graphLoading = true
+            root.executeAfterFrameRendered(function() {
+                // The selection may have changed since
+                const loaded = root.selectedPath === path && _currentScene.load(path)
+                root.graphLoading = false
+                if (loaded)
+                    action()
+            })
+        })
+    }
+
+    // Show the new project from the pipeline template at `path` in the side panel, from the template file: it is
+    // created in the current scene only for the actions that need it (see withSelectedGraph)
+    function selectTemplate(path) {
+        if (path === root.selectedTemplate)
+            return
+        root.selectedPath = ""
+        root.selectedTemplate = path
+        projectPanel.newProjectName = root.panelProject["pipeline"] || "Untitled"
+    }
+
+    // Open the new project from the pipeline template at `path` in the graph editor
+    function openTemplate(path) {
+        if (path === root.selectedTemplate && root.graphLoading) {
+            root.openTemplateWhenLoaded = true
+        } else if (path === root.selectedTemplate && root.templateLoaded) {
+            mainStack.push("Application.qml")
+        } else {
+            root.newProject(path)
+        }
+    }
+
+    // Open the project of the side panel in the graph editor, then call `action` (optional) with the graph editor page
+    function openPanelProject(action) {
+        root.afterOpen = action || null
+        if (root.selectedTemplate)
+            root.openTemplate(root.selectedTemplate)
+        else
+            root.openProjectAt(-1, root.selectedPath)
+    }
+
+    // Create the new project of the selected template in the current scene if it is not created yet, after the panel
+    // shows that it is loading, then call `action` (optional)
+    function loadSelectedTemplate(action) {
+        if (root.templateLoaded) {
+            if (action)
+                action()
+            return
+        }
+        const template = root.selectedTemplate
+        if (!template || root.graphLoading)
+            return
+        root.replaceScene(undefined, function() {
+            root.graphLoading = true
+            root.executeAfterFrameRendered(function() {
+                // The selection may have changed since
+                if (root.selectedTemplate === template && _currentScene.new(template))
+                    root.loadedTemplate = template
+                root.graphLoading = false
+                if (root.openTemplateWhenLoaded && root.templateLoaded)
+                    mainStack.push("Application.qml")
+                else if (action && root.templateLoaded)
+                    action()
+                root.openTemplateWhenLoaded = false
+            })
+        })
+    }
+
+    MessageDialog {
+        id: unsavedDialog
+
+        property var _callback: undefined
+
+        title: Filepath.basename(_currentScene.graph.filepath) || "Unsaved Project"
+        preset: "Info"
+        canCopy: false
+        text: "The project has unsaved modifications."
+        helperText: "Would you like to save those changes?"
+        standardButtons: Dialog.Save | Dialog.Cancel | Dialog.Discard
+
+        onDiscarded: {
+            close()
+            fireCallback()
+        }
+        onRejected: _window.isClosing = false
+        onAccepted: {
+            if (_currentScene.graph.filepath) {
+                _currentScene.save()
+                fireCallback()
+            } else {
+                // New project from a template
+                projectPanel.promptSaveAs(fireCallback)
+            }
+        }
+
+        function fireCallback() {
+            if (_callback)
+                _callback()
+            _callback = undefined
+        }
+
+        // Open the dialog, with a callback to call once the project is saved or its modifications discarded
+        function prompt(callback) {
+            _callback = callback
+            open()
+        }
+    }
+
+    // Replace the missing project file `oldPath` by the one picked in the dialog, and select it
+    Platform.FileDialog {
+        id: locateFileDialog
+        property string oldPath: ""
+        title: "Locate " + Filepath.basename(oldPath)
+        nameFilters: ["Meshroom Graphs (*.mg)"]
+        onAccepted: {
+            const path = Filepath.urlToString(currentFile)
+            MeshroomApp.removeRecentProjectFile(oldPath)
+            MeshroomApp.addRecentProjectFile(path)
+            root.selectProject(path)
+        }
     }
 
     onVisibleChanged: {
@@ -127,8 +319,20 @@ Page {
         }
     }
 
+    StackView.onDeactivated: {
+        const action = root.afterOpen
+        root.afterOpen = null
+        // The graph editor is the current page once the homepage is deactivated
+        if (action)
+            root.executeAfterFrameRendered(function() { action(mainStack.currentItem) })
+    }
+
     // Read the recent projects again each time the homepage is shown, to show their current status
-    StackView.onActivated: MeshroomApp.recentProjects.refresh()
+    StackView.onActivated: {
+        MeshroomApp.recentProjects.refresh()
+        // The scene is cleared when leaving the graph editor
+        root.loadedTemplate = ""
+    }
 
     // Shortcuts, disabled while the homepage is hidden under the Application page
     Shortcut {
@@ -159,6 +363,13 @@ Page {
     }
 
     background: Rectangle { color: palette.window }
+
+    // Escape closes the side panel
+    Shortcut {
+        sequence: "Esc"
+        enabled: root.visible && root.panelProject !== undefined && !root.isLoading
+        onActivated: projectPanel.closeRequested()
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -464,7 +675,9 @@ Page {
                         visible: root.pipelinesExpanded
                         templates: MeshroomApp.pipelineTemplates
                         loadingPath: root.loadingPipeline
-                        onPipelineSelected: function(path) { root.newProject(path) }
+                        selectedPath: root.selectedTemplate
+                        onPipelineSelected: function(path) { root.selectTemplate(path) }
+                        onPipelineOpened: function(path) { root.openTemplate(path) }
                     }
                 }
 
@@ -548,10 +761,10 @@ Page {
                             ToolTip.visible: hovered
                             ToolTip.delay: 500
                             ToolTip.text: "Open a .mg project"
-                            onClicked: {
+                            onClicked: root.replaceScene(undefined, function() {
                                 initFileDialogFolder(openFileDialog)
                                 openFileDialog.open()
-                            }
+                            })
                         }
                     }
 
@@ -619,13 +832,59 @@ Page {
                             project: modelData
                             cardIndex: index
                             loading: root.isLoading && index === projectsGrid.loadingIndex
+                            selected: modelData["path"] === root.selectedPath
                             opacity: (!root.isLoading || loading) ? 1.0 : 0.4
 
+                            onSelectRequested: root.selectProject(modelData["path"])
                             onOpenRequested: root.openProjectAt(index, modelData["path"])
                             onRemoveRequested: MeshroomApp.removeRecentProjectFile(modelData["path"])
                         }
                     }
                 }
+            }
+        }
+
+        ProjectPanel {
+            id: projectPanel
+            visible: root.panelProject !== undefined
+            Layout.preferredWidth: panelWidth
+            Layout.fillHeight: true
+            project: root.panelProject || ({})
+            graphLoaded: root.selectedTemplate ? root.templateLoaded : root.isLoaded(root.selectedPath)
+            graphLoading: root.graphLoading
+            enabled: !root.isLoading
+
+            onOpenRequested: root.openPanelProject()
+            onGraphRequested: function(action) { root.withSelectedGraph(action) }
+            onOutputOpenRequested: function(name) {
+                root.openPanelProject(function(application) {
+                    const node = _currentScene.graph.findGraphIONode("GraphOutput")
+                    const outs = node ? node.attribute("outs").value : null
+                    for (let i = 0; outs && i < outs.count; i++) {
+                        const attribute = outs.at(i)
+                        if (attribute.name === name) {
+                            application.viewAttributeInViewer(attribute.inputRootLink || attribute)
+                            return
+                        }
+                    }
+                })
+            }
+            // Computed by the graph editor, which shows the errors
+            onComputeRequested: root.openPanelProject(function(application) { application.compute() })
+            onRemoveRequested: MeshroomApp.removeRecentProjectFile(project["path"])
+            onCloseRequested: {
+                root.selectedPath = ""
+                root.selectedTemplate = ""
+            }
+            onSavedAs: function(path) {
+                MeshroomApp.addRecentProjectFile(path)
+                root.selectedTemplate = ""
+                root.selectedPath = path
+            }
+            onLocateRequested: {
+                locateFileDialog.oldPath = project["path"]
+                locateFileDialog.folder = Filepath.stringToUrl(Filepath.dirname(project["path"]))
+                locateFileDialog.open()
             }
         }
     }

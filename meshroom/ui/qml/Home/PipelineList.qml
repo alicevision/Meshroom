@@ -19,7 +19,12 @@ Rectangle {
     property var loadingPath: undefined
 
     // Emitted with the path of the selected template
+    // Path of the template whose new project is shown in the side panel, "" when none
+    property string selectedPath: ""
+
     signal pipelineSelected(string path)
+    // Double-click: open the new project in the graph editor
+    signal pipelineOpened(string path)
 
     // [{"name", "color", "templates": [{"label", "path", "icon", "description", ...}]}]
     readonly property var categories: templates ? templates.categoryGroups : []
@@ -114,11 +119,13 @@ Rectangle {
 
         background: Rectangle {
             radius: 4
-            color: pipelineDelegate.hovered ? palette.button : "transparent"
-            border.color: pipelineDelegate.hovered ? palette.mid : "transparent"
+            readonly property bool selected: root.selectedPath === pipelineDelegate.template.path
+            color: pipelineDelegate.hovered || selected ? palette.button : "transparent"
+            border.color: selected ? palette.highlight : pipelineDelegate.hovered ? palette.mid : "transparent"
         }
 
         onClicked: root.pipelineSelected(template.path)
+        onDoubleClicked: root.pipelineOpened(template.path)
     }
 
     implicitHeight: content.implicitHeight + 20

@@ -1,9 +1,16 @@
+import copy
+
 import pytest
 
+from meshroom.common import DataListModel
 from meshroom.core import desc
 from meshroom.core.attribute import attributeDescriptionFactory
+from meshroom.core.dataListAttribute import DataListAttribute
+from meshroom.core.graph import Graph
+from meshroom.core.node import Node
 
-from .dataListNodes import VIEWPOINT_ITEMS
+from .dataListNodes import VIEWPOINT_ITEMS, NodeWithViewpointsList, NodeWithViewpointsData
+from .utils import registeredNodeTypes
 
 
 def makeDesc():
@@ -60,3 +67,212 @@ def test_descAsDictRoundTrip():
     assert isinstance(rebuilt, desc.DataList)
     assert [(i.name, type(i)) for i in rebuilt.items] == [(i.name, type(i)) for i in d.items]
     assert d.clone().asDict() == d.asDict()
+
+
+# --- DataListAttribute: values, serialization, UID (compared with a ListAttribute of GroupAttributes) ---
+
+ROWS = [{"viewId": 10 + i, "poseId": 10 + i, "path": f"/img/{i}.jpg", "intrinsicId": 1, "metadata": "{}"}
+        for i in range(5)]
+
+
+@pytest.fixture
+def nodes():
+    """ Yield a (listNode, dataNode) pair holding the same viewpoints in object mode and in plain-data mode. """
+    with registeredNodeTypes([NodeWithViewpointsList, NodeWithViewpointsData]):
+        graph = Graph()
+        listNode = graph.addNewNode("NodeWithViewpointsList")
+        dataNode = graph.addNewNode("NodeWithViewpointsData")
+        yield listNode, dataNode
+
+
+def setBoth(nodes, value):
+    for node in nodes:
+        node.viewpoints.value = copy.deepcopy(value)
+
+
+def nodeUidWithType(node, nodeType):
+    """ Compute the UID of 'node' as if it were of type 'nodeType' (the node type is part of the node UID). """
+    previousType = node._nodeType
+    node._nodeType = nodeType
+    try:
+        node._computeUid()
+        return node._uid
+    finally:
+        node._nodeType = previousType
+        node._computeUid()
+
+
+def counter(signal):
+    calls = []
+    signal.connect(lambda *args: calls.append(args))
+    return calls
+
+
+def test_instanceType(nodes):
+    _, dataNode = nodes
+    assert isinstance(dataNode.viewpoints, DataListAttribute)
+    assert isinstance(dataNode.viewpoints.value, DataListModel)
+    assert len(dataNode.viewpoints) == 0
+    assert dataNode.viewpoints.isDefault
+    assert dataNode.viewpoints.getDefaultValue() == []
+    assert dataNode.viewpoints.flatStaticChildren == []
+    dataNode.viewpoints.value = ROWS
+    assert dataNode.evaluateSize() == len(ROWS)
+
+
+def test_sameUidAsListOfGroups(nodes):
+    listNode, dataNode = nodes
+    changedMetadata = [dict(row, metadata='{"a": 1}') for row in ROWS]
+    uids = []
+    for value in (ROWS, [], changedMetadata):
+        setBoth(nodes, value)
+        assert dataNode.viewpoints.uid() == listNode.viewpoints.uid()
+        # The node type is part of the node UID: compare with the list node computed with the same type
+        assert dataNode._uid == nodeUidWithType(listNode, dataNode.nodeType)
+        uids.append(dataNode._uid)
+    # "metadata" does not invalidate: changing it keeps the UID
+    assert uids[0] == uids[2]
+    assert uids[0] != uids[1]
+
+
+def test_sameSerializedAndPrimitiveValues(nodes):
+    listNode, dataNode = nodes
+    defaultRow = {"viewId": -1, "poseId": -1, "path": "", "intrinsicId": -1, "rigId": -1, "subPoseId": -1, "metadata": ""}
+    setBoth(nodes, ROWS + [defaultRow, {"path": "/x.jpg"}])
+    assert dataNode.viewpoints.getSerializedValue() == listNode.viewpoints.getSerializedValue()
+    for exportDefault in (True, False):
+        assert dataNode.viewpoints.getPrimitiveValue(exportDefault) == listNode.viewpoints.getPrimitiveValue(exportDefault)
+    # The row equal to all defaults is dropped
+    assert len(dataNode.viewpoints.getPrimitiveValue(False)) == len(ROWS) + 1
+
+
+def test_missingFieldsFilledWithDefaults(nodes):
+    listNode, dataNode = nodes
+    setBoth(nodes, [{"path": "/a.jpg"}])
+    assert dataNode.viewpoints.value.at(0) == {"viewId": -1, "poseId": -1, "path": "/a.jpg", "intrinsicId": -1,
+                                               "rigId": -1, "subPoseId": -1, "metadata": ""}
+    assert dataNode.viewpoints.uid() == listNode.viewpoints.uid()
+
+
+def test_callerDictsNotMutated(nodes):
+    _, dataNode = nodes
+    rows = [{"path": "/a.jpg"}]
+    dataNode.viewpoints.value = rows
+    assert rows == [{"path": "/a.jpg"}]
+    assert dataNode.viewpoints.value.at(0) is not rows[0]
+
+
+@pytest.mark.parametrize("fieldValue", ["12", 12.7, True, "x"])
+def test_fieldValidatedLikeObjectMode(nodes, fieldValue):
+    listNode, dataNode = nodes
+    try:
+        listNode.viewpoints.value = [{"viewId": fieldValue}]
+    except Exception as exc:
+        with pytest.raises(type(exc)):
+            dataNode.viewpoints.value = [{"viewId": fieldValue}]
+        return
+    dataNode.viewpoints.value = [{"viewId": fieldValue}]
+    expected = listNode.viewpoints.at(0).viewId.value
+    assert dataNode.viewpoints.value.at(0)["viewId"] == expected
+    assert type(dataNode.viewpoints.value.at(0)["viewId"]) is type(expected)
+
+
+def test_unknownKeyRejected(nodes):
+    _, dataNode = nodes
+    dataNode.viewpoints.value = ROWS
+    previous = dataNode.viewpoints.getPrimitiveValue()
+    calls = counter(dataNode.viewpoints.valueChanged)
+    with pytest.raises(ValueError, match="bogus"):
+        dataNode.viewpoints.value = [{"bogus": 1}]
+    with pytest.raises(ValueError, match="bogus"):
+        dataNode.viewpoints.append({"viewId": 1, "bogus": 1})
+    assert dataNode.viewpoints.getPrimitiveValue() == previous
+    assert calls == []
+
+
+def test_removeOutOfRange(nodes):
+    _, dataNode = nodes
+    dataNode.viewpoints.value = ROWS
+    calls = counter(dataNode.viewpoints.valueChanged)
+    with pytest.raises(IndexError):
+        dataNode.viewpoints.remove(5)
+    assert len(dataNode.viewpoints) == 5
+    assert calls == []
+
+
+def test_mutationsEmitOnce(nodes):
+    _, dataNode = nodes
+    attr = dataNode.viewpoints
+    attr.value = ROWS
+    calls = counter(attr.valueChanged)
+    graphUpdates = []
+    originalRequest = attr.requestGraphUpdate
+    attr.requestGraphUpdate = lambda: (graphUpdates.append(1), originalRequest())
+
+    def check(expectedLen):
+        assert len(calls) == 1 and len(graphUpdates) == 1
+        assert len(attr) == expectedLen
+        calls.clear()
+        graphUpdates.clear()
+
+    attr.insert(1, [{"viewId": 100}, {"viewId": 101}])
+    check(7)
+    assert [row["viewId"] for row in attr.value][:4] == [10, 100, 101, 11]
+    attr.append({"viewId": 102})
+    check(8)
+    attr.extend([{"viewId": 103}])
+    check(9)
+    attr.remove(0, 2)
+    check(7)
+    attr._setValue(ROWS)
+    check(5)
+    attr._setValue(None)
+    check(0)
+    attr._setValue(ROWS)
+    check(5)
+    attr.resetToDefaultValue()
+    check(0)
+    assert attr.isDefault
+
+
+def test_upgradeValue(nodes):
+    _, dataNode = nodes
+    # Unknown keys of an older version are dropped, as GroupAttribute.upgradeValue does
+    dataNode.viewpoints.upgradeValue([{"viewId": 1, "removedKey": 2}])
+    assert dataNode.viewpoints.value.at(0)["viewId"] == 1
+    assert "removedKey" not in dataNode.viewpoints.value.at(0)
+    with pytest.raises(RuntimeError):
+        dataNode.viewpoints.upgradeValue(5)
+
+
+def test_removeOneOf10kBoundedSignals(nodes):
+    _, dataNode = nodes
+    rows = [{"viewId": i, "path": f"/img/{i}.jpg"} for i in range(10001)]
+
+    qtRemoved = None
+    try:
+        from meshroom.common.qt import DataListModel as QtDataListModel
+    except ImportError:
+        QtDataListModel = None
+    if QtDataListModel is not None:
+        # The tests run on the headless backend: use the Qt model for this attribute, to count its model signals
+        dataNode.viewpoints._value = QtDataListModel([item.name for item in VIEWPOINT_ITEMS])
+        qtRemoved = counter(dataNode.viewpoints.value.rowsRemoved)
+
+    dataNode.viewpoints.value = rows
+    calls = counter(dataNode.viewpoints.valueChanged)
+    dataNode.viewpoints.remove(0)
+    assert len(calls) == 1
+    assert len(dataNode.viewpoints) == 10000
+    if qtRemoved is not None:
+        assert len(qtRemoved) == 1
+
+    # Reference: in object mode, every shifted element (and its children) is notified.
+    # The list node is kept out of a graph: building 10k groups in a graph takes ~10x longer.
+    listNode = Node("NodeWithViewpointsList")
+    listNode.viewpoints.value = rows
+    fullNameCalls = []
+    for element in listNode.viewpoints.value:
+        element.fullNameChanged.connect(lambda: fullNameCalls.append(1))
+    listNode.viewpoints.remove(0)
+    assert len(fullNameCalls) >= 10000

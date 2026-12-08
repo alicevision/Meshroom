@@ -1,7 +1,7 @@
 import math
 from enum import IntEnum
 
-from .attribute import ListAttribute, IntParam
+from .attribute import DataList, ListAttribute, IntParam
 
 
 class Level(IntEnum):
@@ -99,7 +99,7 @@ class DynamicNodeSize(object):
         if param.isLink:
             return param.inputLink.node.size
         # ListAttribute: use list size
-        if isinstance(param.desc, ListAttribute):
+        if isinstance(param.desc, (ListAttribute, DataList)):
             return len(param)
         if isinstance(param.desc, IntParam):
             return param.value
@@ -126,7 +126,7 @@ class MultiDynamicNodeSize(object):
             param = node.attribute(param)
             if param.isLink:
                 size += param.inputLink.node.size
-            elif isinstance(param.desc, ListAttribute):
+            elif isinstance(param.desc, (ListAttribute, DataList)):
                 size += len(param)
             else:
                 size += 1

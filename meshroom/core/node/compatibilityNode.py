@@ -276,6 +276,9 @@ class CompatibilityNode(BaseNode):
         process_group_items(refAttrs[name])
 
         attrDesc = attributeDescriptionFactory(refAttrs[name])
+        # Unknown attribute type: the caller describes the attribute from its value
+        if attrDesc is None:
+            return None
 
         # No serialized value to match (e.g. outputs or default-valued inputs in templates): the attribute only
         # exists in the node description, which is used as is

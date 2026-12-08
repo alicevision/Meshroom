@@ -73,14 +73,21 @@ def removeLegacyFlattenedItems(items: list) -> list:
     return directItems
 
 
-def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
-    """ Retrieve the corresponding Attribute Description from the given dictionary
+def attributeDescriptionFactory(descType: dict) -> AttributeDescription | None:
+    """ Build the Attribute Description serialized in the given dictionary.
+
+    Returns:
+        The attribute description, or None if its type, or the type of one of its nested descriptions
+        (elementDesc, items, shape), is unknown: the value of such an attribute cannot be described,
+        so the caller describes it another way (e.g. from its value) or skips it.
     """
-    attrClass = getattr(desc, descType.get('type', None))
-    if not attrClass:
+    name = descType.get('name')
+    typeName = descType.get('type')
+    attrClass = getattr(desc, typeName, None) if isinstance(typeName, str) else None
+    if not isinstance(attrClass, type) or not issubclass(attrClass, AttributeDescription):
+        logging.warning(f"Unknown attribute type '{typeName}' for the attribute '{name}'.")
         return None
 
-    name = descType.get('name')
     label = descType.get('label')
     description = descType.get('description')
     # The default value is only serialized when it differs from the current value
@@ -107,9 +114,13 @@ def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
 
     if elementDesc is not None:
         kwargs['elementDesc'] = attributeDescriptionFactory(elementDesc)
+        if kwargs['elementDesc'] is None:
+            return None
 
     if items is not None:
         kwargs['items'] = [attributeDescriptionFactory(item) for item in removeLegacyFlattenedItems(items)]
+        if any(item is None for item in kwargs['items']):
+            return None
 
     if values is not None:
         kwargs['values'] = values
@@ -129,6 +140,8 @@ def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
 
     if shape is not None:
         kwargs['shape'] = attributeDescriptionFactory(shape)
+        if kwargs['shape'] is None:
+            return None
 
     if advanced is not None:
         kwargs['advanced'] = advanced
@@ -2176,10 +2189,15 @@ class AnySet(GroupAttribute):
                 for item in removeLegacyFlattenedItems(serializedAttribute["items"]) if isinstance(item, dict) and "name" in item}
 
     def insertAttribute(self, serializedAttribute: dict, index: int) -> Attribute | None:
-        """Restore a serialized child attribute at the requested position."""
+        """Restore a serialized child attribute at the requested position.
+
+        Raises:
+            AttributeError: if the type of the attribute, or of one of its nested descriptions, is unknown.
+        """
         attributeDesc = attributeDescriptionFactory(serializedAttribute)
         if attributeDesc is None:
-            return None
+            raise AttributeError(f"Cannot restore '{serializedAttribute.get('name')}' in '{self.fullName}': "
+                                 f"unknown attribute type.")
         AnySet._checkChildDesc(attributeDesc)
 
         restoredAttribute = attributeFactory(
@@ -2440,6 +2458,9 @@ class AnySet(GroupAttribute):
                     continue
 
                 childDesc = attributeDescriptionFactory(attrChildValue)
+                if childDesc is None:
+                    # A nested type is unknown (already logged)
+                    continue
                 try:
                     AnySet._checkChildDesc(childDesc)
                 except ValueError as e:

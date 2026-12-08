@@ -182,15 +182,30 @@ class DataListAttribute(Attribute):
 
     # Override
     def upgradeValue(self, exportedValue):
-        """ Set the value within a compatibility node: the keys that match no item are dropped. """
+        """ Set the value within a compatibility node: the keys that match no item are dropped.
+        As in a GroupAttribute, a row can also be a list/tuple holding the values in the order of the items.
+
+        Raises:
+            ValueError: if a list/tuple row does not hold one value per item (as desc.GroupAttribute.validateValue).
+        """
         if self._handleLinkValue(exportedValue):
             return
         if not isinstance(exportedValue, list):
             raise RuntimeError("DataListAttribute.upgradeValue: the given value is of type " +
                                str(type(exportedValue)) + " but a 'list' is expected.")
-        itemNames = {item.name for item in self._desc.items}
-        self._setValue([{key: v for key, v in row.items() if key in itemNames} if isinstance(row, dict) else row
-                        for row in exportedValue])
+        itemNames = [item.name for item in self._desc.items]
+
+        def upgradeRow(row):
+            if isinstance(row, dict):
+                return {key: v for key, v in row.items() if key in itemNames}
+            if isinstance(row, (list, tuple)):
+                if len(row) != len(itemNames):
+                    raise ValueError(f"DataList '{self.name}': incoherent number of values in element {row} "
+                                     f"(expected {len(itemNames)}).")
+                return dict(zip(itemNames, row))
+            return row
+
+        self._setValue([upgradeRow(row) for row in exportedValue])
 
     # Override
     def uid(self):

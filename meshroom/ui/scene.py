@@ -1169,6 +1169,9 @@ class Scene(UIGraph):
         Args:
             name (str): the name of the field (e.g. "viewId", "path").
         """
+        if not self.tempCameraInit and not self._cameraInit:
+            # getViewpoints() would create a new empty model on each call
+            return []
         return [viewpointsAccessor.field(vp, name) for vp in self.getViewpoints()]
 
     @Slot("QVariant", result=bool)

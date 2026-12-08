@@ -54,6 +54,8 @@ def checkReadSites(nodeDesc):
     scene, node = buildScene(nodeDesc)
     assert scene.allImagePaths() == [row["path"] for row in CAMERA_INIT_ROWS]
     assert scene.allViewIds() == [row["viewId"] for row in CAMERA_INIT_ROWS]
+    assert scene.viewpointsFieldValues("viewId") == [row["viewId"] for row in CAMERA_INIT_ROWS]
+    assert scene.viewpointsFieldValues("path") == [row["path"] for row in CAMERA_INIT_ROWS]
     vp = node.viewpoints.value.at(1)
     assert scene.viewpointField(vp, "path") == CAMERA_INIT_ROWS[1]["path"]
     assert scene.viewpointField(None, "path") is None

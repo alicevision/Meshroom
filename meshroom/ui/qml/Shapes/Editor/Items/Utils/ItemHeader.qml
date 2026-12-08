@@ -394,35 +394,39 @@ Pane {
                         return model.hasObservation(_currentScene.selectedViewId)
                     }
 
-                    function getViewPath(viewId) {
+                    // Return the paths of the current viewpoints by viewId (as a string)
+                    function getViewPaths() {
+                        var paths = {}
                         var viewpoints = _currentScene ? _currentScene.viewpoints : null
                         if (!viewpoints)
-                            return undefined
-                        viewpoints.revision  // Binding dependency (DataList: edited rows)
-                        for (var i = 0; i < viewpoints.count; i++)
-                        {
-                            var vp = viewpoints.at(i)
-                            if (_currentScene.viewpointField(vp, "viewId") == viewId)
-                                return _currentScene.viewpointField(vp, "path")
-                        }
-                        return undefined
+                            return paths
+                        // Binding dependencies (DataList: edited rows)
+                        viewpoints.revision
+                        viewpoints.count
+                        const ids = _currentScene.viewpointsFieldValues("viewId")
+                        const vpPaths = _currentScene.viewpointsFieldValues("path")
+                        for (var i = 0; i < ids.length; i++)
+                            paths[String(ids[i])] = vpPaths[i]
+                        return paths
                     }
 
                     function getPrevViewId(viewIds, currentViewId) {
-                        const currentViewPath = getViewPath(currentViewId)
-                        const prevIds = viewIds.filter(viewId => getViewPath(viewId) < currentViewPath)
+                        const paths = getViewPaths()
+                        const currentViewPath = paths[String(currentViewId)]
+                        const prevIds = viewIds.filter(viewId => paths[String(viewId)] < currentViewPath)
                         if (prevIds.length === 0) 
                             return "-1";
-                        prevIds.sort((a, b) => getViewPath(b).localeCompare(getViewPath(a)))
+                        prevIds.sort((a, b) => paths[String(b)].localeCompare(paths[String(a)]))
                         return prevIds[0]
                     }
 
                     function getNextViewId(viewIds, currentViewId) {
-                        const currentViewPath = getViewPath(currentViewId)
-                        const nextIds = viewIds.filter(viewId => getViewPath(viewId) > currentViewPath)
+                        const paths = getViewPaths()
+                        const currentViewPath = paths[String(currentViewId)]
+                        const nextIds = viewIds.filter(viewId => paths[String(viewId)] > currentViewPath)
                         if (nextIds.length === 0) 
                             return "-1";
-                        nextIds.sort((a, b) => getViewPath(a).localeCompare(getViewPath(b)))
+                        nextIds.sort((a, b) => paths[String(a)].localeCompare(paths[String(b)]))
                         return nextIds[0]
                     }
 

@@ -209,12 +209,33 @@ Panel {
         ]
         property var reconstructionFilter: undefined
 
-        // Return the viewpoint of a DelegateModel item: the "element" role of a DataList (plain object),
-        // or the "object" role of a ListAttribute (GroupAttribute). Null if the item has no model anymore.
-        function viewpointOf(item) {
-            if (!item || !item.model)
+        // Whether the 'model' of a DelegateModel item is a DataList row: a DataList has one role per field
+        // and no "object" role, a ListAttribute has the "object" role (GroupAttribute).
+        function isDataListRow(itemModel) {
+            return itemModel.object === undefined
+        }
+
+        // Return the viewpoint of the 'model' of a DelegateModel item: the "element" role of a DataList
+        // (plain object), or the "object" role of a ListAttribute (GroupAttribute). Null if there is no model.
+        function viewpointOfModel(itemModel) {
+            if (!itemModel)
                 return null
-            return item.model.element !== undefined ? item.model.element : item.model.object
+            return isDataListRow(itemModel) ? itemModel.element : itemModel.object
+        }
+
+        function viewpointOf(item) {
+            return item ? viewpointOfModel(item.model) : null
+        }
+
+        // Return the field 'name' of the viewpoint of a DelegateModel item, undefined if it has no model anymore.
+        // A DataList field is read from its role: no conversion of the whole row (with its metadata) to a JS
+        // object, and no call to Python, as sorting and filtering read fields O(N log N) times.
+        function itemField(item, name) {
+            if (!item || !item.model)
+                return undefined
+            if (isDataListRow(item.model))
+                return item.model[name]
+            return _currentScene ? _currentScene.viewpointField(item.model.object, name) : undefined
         }
 
         // Override modelData to return basename of viewpoint's path for sorting
@@ -226,11 +247,16 @@ Panel {
                 roleName = roleNameAndCmd[0]
                 cmd = roleNameAndCmd[1]
             }
-            var viewpoint = viewpointOf(item)
-            if (cmd === "isReconstructed")
-                return _currentScene.isReconstructed(viewpoint);
+            if (cmd === "isReconstructed") {
+                if (!_currentScene || !item || !item.model)
+                    return false
+                // DataList: isReconstructed only reads the poseId, pass it alone
+                if (isDataListRow(item.model))
+                    return _currentScene.isReconstructed({"poseId": item.model.poseId})
+                return _currentScene.isReconstructed(item.model.object)
+            }
 
-            var value = _currentScene.viewpointField(viewpoint, roleName);
+            var value = itemField(item, roleName)
             // Missing viewpoint: an empty string, which matches only an empty filter and sorts first
             if (value === null || value === undefined)
                 return ""
@@ -285,9 +311,8 @@ Panel {
             id: imageDelegate
 
             layoutMode: root.displayMode
-            // DataList: the "element" role (plain object); ListAttribute: the "object" role (GroupAttribute).
-            // 'model' can be null while the delegate is being destroyed.
-            viewpoint: model ? (model.element !== undefined ? model.element : model.object) : null
+            // 'model' can be null while the delegate is being destroyed
+            viewpoint: sortedModel.viewpointOfModel(model)
             cellID: DelegateModel.filteredIndex
             width: layoutLoader.item ? (displayMode === ImageGallery.LayoutModes.List ? layoutLoader.item.width : layoutLoader.item.cellWidth) : 0
             height: layoutLoader.item ? layoutLoader.item.cellHeight : 0

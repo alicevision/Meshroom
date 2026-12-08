@@ -1269,12 +1269,10 @@ FocusScope {
                                     "viewIds": Qt.binding(function() {
                                         if (_currentScene && _currentScene.viewpoints) {
                                             let viewpoints = _currentScene.viewpoints
-                                            viewpoints.revision  // Binding dependency (DataList: viewId edits)
-                                            let result = [];
-                                            for (let i = 0; i < viewpoints.count; i++) {
-                                                result.push(_currentScene.viewpointField(viewpoints.at(i), "viewId"))
-                                            }
-                                            return result
+                                            // Binding dependencies (DataList: viewId edits)
+                                            viewpoints.revision
+                                            viewpoints.count
+                                            return _currentScene.viewpointsFieldValues("viewId")
                                         }
                                         return {}
                                     }),

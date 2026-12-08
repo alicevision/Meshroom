@@ -1160,6 +1160,17 @@ class Scene(UIGraph):
             return None
         return viewpointsAccessor.field(viewpoint, name)
 
+    @Slot(str, result="QVariantList")
+    def viewpointsFieldValues(self, name):
+        """
+        Return the values of the field 'name' of the current viewpoints, in their order: one call from QML
+        instead of one per viewpoint (and no conversion of each DataList row to a JS object).
+
+        Args:
+            name (str): the name of the field (e.g. "viewId", "path").
+        """
+        return [viewpointsAccessor.field(vp, name) for vp in self.getViewpoints()]
+
     @Slot("QVariant", result=bool)
     def isInViews(self, viewpoint):
         if not viewpoint:

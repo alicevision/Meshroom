@@ -419,7 +419,7 @@ Item {
     }
 
     // Source: root.scene (the _currentScene context property), whose selectedViewId is driven by the
-    // rest of the Meshroom UI (e.g. the image gallery). Reason: propagate that externally-driven
+    // rest of the Meshroom UI (e.g. the data browser). Reason: propagate that externally-driven
     // selection into the 3D view by updating every SfmDataLayer's selected camera and resyncing the
     // viewpoint accordingly.
     Connections {

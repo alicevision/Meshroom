@@ -68,9 +68,9 @@ ApplicationWindow {
             }
         } else {
 
-            if (currentItem.imagesFolder.toString() === "" && currentItem.workspaceView.imageGallery.galleryGrid.itemAtIndex(0) !== null) {
+            if (currentItem.imagesFolder.toString() === "" && _currentScene && _currentScene.viewpoints && _currentScene.viewpoints.count > 0) {
                 // Set the initial folder for the "import images" dialog if it has not been set already
-                currentItem.imagesFolder = Filepath.stringToUrl(Filepath.dirname(currentItem.workspaceView.imageGallery.galleryGrid.itemAtIndex(0).source))
+                currentItem.imagesFolder = Filepath.stringToUrl(Filepath.dirname(_currentScene.viewpoints.at(0).childAttribute("path").value))
             }
 
             if (_currentScene.graph && _currentScene.graph.filepath) {

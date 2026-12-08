@@ -5,13 +5,13 @@ import QtQuick.Layouts
 import Controls 1.0
 import Docking 1.0
 import MaterialIcons 2.2
-import ImageGallery 1.0
+import DataBrowser 1.0
 import Viewer 1.0
 
 /**
  * WorkspaceView is an aggregation of Meshroom's main modules.
  *
- * It contains an ImageGallery, a 2D, a text and a 3D viewer to manipulate and visualize scene data.
+ * It contains a DataBrowser, a 2D, a text and a 3D viewer to manipulate and visualize scene data.
  * They are declared as DockPanels (see `dockPanels`): a DockManager displays them where the layout of
  * the panels says, this item is not displayed itself.
  */
@@ -24,10 +24,10 @@ Item {
     property bool readOnly: false
     property alias panel3dViewer: panel3dViewerLoader.item
     readonly property Viewer2D viewer2D: viewer2D
-    readonly property alias imageGallery: imageGallery
+    readonly property alias dataBrowser: dataBrowser
     readonly property TextViewer viewerText: textViewer
     /// The panels to dock
-    readonly property var dockPanels: [imageGalleryPanel, imageViewerPanel, textViewerPanel, viewer3DPanel]
+    readonly property var dockPanels: [dataBrowserPanel, imageViewerPanel, textViewerPanel, viewer3DPanel]
 
     visible: false
 
@@ -63,13 +63,13 @@ Item {
     SystemPalette { id: activePalette }
 
     DockPanel {
-        id: imageGalleryPanel
+        id: dataBrowserPanel
         panelId: "dataBrowser"
-        title: "Image Gallery"
-        toolBar: imageGallery.headerBarItem
+        title: "Data Browser"
+        toolBar: dataBrowser.headerBarItem
 
-        ImageGallery {
-            id: imageGallery
+        DataBrowser {
+            id: dataBrowser
             anchors.fill: parent
             headerVisible: false
             readOnly: root.readOnly

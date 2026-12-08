@@ -12,7 +12,7 @@ FocusScope {
     clip: true
 
     property var displayedNode: null
-    property var displayedAttr: (displayedNode && outputAttribute.name != "gallery") ? displayedNode.attributes.get(outputAttribute.name) : null
+    property var displayedAttr: (displayedNode && outputAttribute.name != "dataBrowser") ? displayedNode.attributes.get(outputAttribute.name) : null
     property var displayedAttrValue: displayedAttr ? displayedAttr.value : ""
 
     property bool useExternal: false
@@ -312,8 +312,8 @@ FocusScope {
             return sourceExternal
         }
 
-        if (_currentScene && (!displayedNode || outputAttribute.name == "gallery")) {
-            // Entry point for getting the image file from the gallery
+        if (_currentScene && (!displayedNode || outputAttribute.name == "dataBrowser")) {
+            // Entry point for getting the image file from the data browser
             let vp = getViewpoint(_currentScene.pickedViewId)
             let path = vp ? vp.childAttribute("path").value : ""
             _currentScene.currentViewPath = path
@@ -408,7 +408,7 @@ FocusScope {
             return []
         }
 
-        if (_currentScene && (!displayedNode || outputAttribute.name == "gallery")) {
+        if (_currentScene && (!displayedNode || outputAttribute.name == "dataBrowser")) {
             return buildOrderedSequence("<PATH>")
         }
 
@@ -442,10 +442,10 @@ FocusScope {
         }
 
         if (!displayedNode || displayedNode.isComputableType)
-            names.push("gallery")
+            names.push("dataBrowser")
 
         outputAttribute.names = names
-        outputAttribute.lastOutputName = names.find(n => n !== "gallery") || ""
+        outputAttribute.lastOutputName = names.find(n => n !== "dataBrowser") || ""
     }
 
     onDisplayedAttrValueChanged: {
@@ -1156,7 +1156,7 @@ FocusScope {
                         // Only load metadata model if visible
                         metadata: {
                             if (visible) {
-                                if (root.useExternal || outputAttribute.name != "gallery") {
+                                if (root.useExternal || outputAttribute.name != "dataBrowser") {
                                     return m.imgMetadata
                                 } else {
                                     return m.viewpointMetadata
@@ -1819,11 +1819,11 @@ FocusScope {
                             Layout.minimumWidth: 0
                             flat: true
 
-                            property var names: ["gallery"]
+                            property var names: ["dataBrowser"]
                             property string name: names[currentIndex]
                             property string lastOutputName: ""
 
-                            model: names.map(n => (n === "gallery") ? "Image Gallery" : displayedNode.attributes.get(n).label)
+                            model: names.map(n => (n === "dataBrowser") ? "Data Browser" : displayedNode.attributes.get(n).label)
                             enabled: count > 1
 
                             FontMetrics {
@@ -1832,7 +1832,7 @@ FocusScope {
                             Layout.preferredWidth: model.reduce((acc, label) => Math.max(acc, fontMetrics.boundingRect(label).width), 0) + 3.0 * Qt.application.font.pixelSize
 
                             onNameChanged: {
-                                if (name !== "gallery")
+                                if (name !== "dataBrowser")
                                     lastOutputName = name
                                 root.source = getImageFile()
                                 root.sequence = getSequence()
@@ -2029,10 +2029,10 @@ FocusScope {
 
         shortcut: "S"
         onTriggered: {
-            if (outputAttribute.name === "gallery") {
+            if (outputAttribute.name === "dataBrowser") {
                 outputAttribute.setName(outputAttribute.lastOutputName)
             } else {
-                outputAttribute.setName("gallery")
+                outputAttribute.setName("dataBrowser")
             }
         }
     }

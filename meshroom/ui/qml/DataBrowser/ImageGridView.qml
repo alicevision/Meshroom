@@ -11,9 +11,9 @@ import Utils 1.0
 GridView {
     id: root
 
-    // Exposed properties from ImageGallery
+    // Exposed properties from DataBrowser
     property var m: null
-    property var gallery: null
+    property var dataBrowser: null
     property var searchBar: null
     property var thumbnailSizeSlider: null
     property var intrinsicsFilterButton: null
@@ -99,11 +99,11 @@ GridView {
     Keys.priority: Keys.BeforeItem
     Keys.onPressed: function(event) {
         if (event.modifiers & Qt.AltModifier) {
-            if (event.key === Qt.Key_Right && gallery && gallery.cameraInits) {
-                _currentScene.cameraInitIndex = Math.min(gallery.cameraInits.count - 1, gallery.cameraInitIndex + 1)
+            if (event.key === Qt.Key_Right && dataBrowser && dataBrowser.cameraInits) {
+                _currentScene.cameraInitIndex = Math.min(dataBrowser.cameraInits.count - 1, dataBrowser.cameraInitIndex + 1)
                 event.accepted = true
             } else if (event.key === Qt.Key_Left) {
-                _currentScene.cameraInitIndex = Math.max(0, gallery.cameraInitIndex - 1)
+                _currentScene.cameraInitIndex = Math.max(0, dataBrowser.cameraInitIndex - 1)
                 event.accepted = true
             }
         } else {
@@ -182,8 +182,8 @@ GridView {
         }
         onDropped: function(drop) {
             if (nbMeshroomScenes === nbDraggedFiles || nbMeshroomScenes === 0) {
-                if (gallery)
-                    gallery.filesDropped(filesByType)
+                if (dataBrowser)
+                    dataBrowser.filesDropped(filesByType)
             } else {
                 if (errorDialog)
                     errorDialog.open()
@@ -194,7 +194,7 @@ GridView {
         Rectangle {
             visible: dropArea.containsDrag
             anchors.fill: parent
-            color: gallery ? gallery.palette.window : palette.window
+            color: dataBrowser ? dataBrowser.palette.window : palette.window
             opacity: 0.8
         }
 

@@ -9,7 +9,7 @@ import MaterialIcons 2.2
 import Utils 1.0
 
 /**
- * ImageGallery displays as a grid of Images a model containing Viewpoints objects.
+ * DataBrowser displays as a grid of Images a model containing Viewpoints objects.
  * It manages a model of multiple CameraInit nodes as individual groups.
  */
 
@@ -25,7 +25,7 @@ Panel {
     readonly property string currentItemSource: currentItem ? currentItem.source : ""
     readonly property var currentItemMetadata: currentItem ? currentItem.metadata : undefined
     readonly property int centerViewId: (_currentScene && _currentScene.sfmTransform) ? parseInt(_currentScene.sfmTransform.attribute("transformation").value) : 0
-    readonly property var galleryGrid: layoutLoader.item  // This now references the loaded view (grid or list)
+    readonly property var browserView: layoutLoader.item  // This now references the loaded view (grid or list)
 
     property int defaultCellSize: 160
     property bool readOnly: false
@@ -35,7 +35,7 @@ Panel {
         List=1
     }
 
-    property int displayMode: ImageGallery.LayoutModes.Grid
+    property int displayMode: DataBrowser.LayoutModes.Grid
 
     property var filesByType: ({})
     property int nbMeshroomScenes: 0
@@ -45,7 +45,7 @@ Panel {
     signal allViewpointsCleared()
     signal filesDropped(var drop)
 
-    title: "Image Gallery"
+    title: "Data Browser"
     implicitWidth: (root.defaultCellSize + 2) * 2
 
     Connections {
@@ -133,8 +133,8 @@ Panel {
     }
 
     function toggleDisplayMode() {
-        displayMode = displayMode === ImageGallery.LayoutModes.Grid ? 
-            ImageGallery.LayoutModes.List : ImageGallery.LayoutModes.Grid
+        displayMode = displayMode === DataBrowser.LayoutModes.Grid ? 
+            DataBrowser.LayoutModes.List : DataBrowser.LayoutModes.Grid
     }
 
     headerBar: RowLayout {
@@ -146,10 +146,10 @@ Panel {
         }
 
         MaterialToolButton {
-            text: root.displayMode === ImageGallery.LayoutModes.Grid ? MaterialIcons.view_list : MaterialIcons.view_module
+            text: root.displayMode === DataBrowser.LayoutModes.Grid ? MaterialIcons.view_list : MaterialIcons.view_module
             font.pointSize: 11
             padding: 2
-            ToolTip.text: "Switch the layout to " + root.displayMode === ImageGallery.LayoutModes.Grid ? "List" : "Grid"
+            ToolTip.text: "Switch the layout to " + root.displayMode === DataBrowser.LayoutModes.Grid ? "List" : "Grid"
             ToolTip.visible: hovered
             onClicked: root.toggleDisplayMode()
         }
@@ -159,10 +159,10 @@ Panel {
             font.pointSize: 11
             padding: 2
             checkable: true
-            checked: galleryMenu.visible
-            onClicked: galleryMenu.open()
+            checked: browserMenu.visible
+            onClicked: browserMenu.open()
             Menu {
-                id: galleryMenu
+                id: browserMenu
                 y: parent.height
                 x: -width + parent.width
                 MenuItem {
@@ -275,7 +275,7 @@ Panel {
             layoutMode: root.displayMode
             viewpoint: object.value
             cellID: DelegateModel.filteredIndex
-            width: layoutLoader.item ? (displayMode === ImageGallery.LayoutModes.List ? layoutLoader.item.width : layoutLoader.item.cellWidth) : 0
+            width: layoutLoader.item ? (displayMode === DataBrowser.LayoutModes.List ? layoutLoader.item.width : layoutLoader.item.cellWidth) : 0
             height: layoutLoader.item ? layoutLoader.item.cellHeight : 0
 
             readOnly: m.readOnly
@@ -342,7 +342,7 @@ Panel {
                 // cases where "sortedModel" is unresolvable because the delegate has been destroyed before
                 // the line accessing "sortedModel" is reached
                 var model = sortedModel
-                var view = root.galleryGrid
+                var view = root.browserView
 
                 // If all the images are selected, we can just remove all of them at once
                 if (model.selectedIndices.length === m.viewpoints.count) {
@@ -459,13 +459,13 @@ Panel {
             Layout.fillHeight: true
             visible: !intrinsicsFilterButton.checked
             
-            sourceComponent: root.displayMode === ImageGallery.LayoutModes.Grid ? gridViewComponent : listViewComponent
+            sourceComponent: root.displayMode === DataBrowser.LayoutModes.Grid ? gridViewComponent : listViewComponent
             
             onLoaded: {
                 if (item) {
                     // Pass necessary properties to the loaded component
                     item.m = m
-                    item.gallery = root
+                    item.dataBrowser = root
                     item.searchBar = searchBar
                     item.intrinsicsFilterButton = intrinsicsFilterButton
                     item.tempCameraInit = tempCameraInit

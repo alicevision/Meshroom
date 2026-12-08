@@ -43,7 +43,7 @@ The Meshroom UI is divided into several key areas:
    - **Documentation**: Node Documentation.
    - **Notes**: Change label or put some notes on the node to know why it’s used in this graph.
  - **2D & 3D Viewer**: Visualizes the output of certain nodes.
- - **Image Gallery**: Visualize the list of input files.
+ - **Data Browser**: Visualize the list of input files.
 
 
 # Manual and Tutorials

@@ -1,35 +1,28 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
-import QtQml.Models
-import Qt.labs.qmlmodels
 
 import Controls 1.0
-import MaterialIcons 2.2
-import Utils 1.0
+
+/**
+ * RecordListView displays the records of the Data Browser as a list of thumbnails with the values of their fields.
+ * The current record and the selection are those of `dataBrowser`.
+ */
 
 ListView {
     id: root
 
-    // Exposed properties from DataBrowser
-    property var m: null
+    /// The DataBrowser holding the model and the selection
     property var dataBrowser: null
-    property var searchBar: null
-    property var thumbnailSizeSlider: null
-    property var intrinsicsFilterButton: null
-    property var tempCameraInit: null
-    property var errorDialog: null
-    property var sortedModel: null
-
-    property real cellHeight: thumbnailSizeSlider ? thumbnailSizeSlider.value / 2 : 80
-
-    // Signals
-    signal allViewpointsCleared()
+    property real cellHeight: 80
+    property bool displayThumbnail: true
 
     ScrollBar.vertical: MScrollBar {
         active: true
     }
 
+    model: dataBrowser ? dataBrowser.recordModel : null
+    // Set before the view is complete, so that it does not make the first record current on its own
+    currentIndex: -1
     focus: true
     clip: true
     spacing: 2
@@ -37,50 +30,50 @@ ListView {
     keyNavigationEnabled: true
     highlightMoveDuration: 0
 
-    // Update list current item when selected view changes
-    Connections {
-        target: _currentScene
-        function onSelectedViewIdChanged() {
-            if (_currentScene.selectedViewId > -1) {
-                root.updateCurrentIndexFromSelectionViewId()
-            }
-        }
-    }
-    
-    function makeCurrentItemVisible() {
-        root.positionViewAtIndex(root.currentIndex, ListView.Visible)
+    /// Make the current index that of `dataBrowser` and show it
+    function syncCurrentIndex() {
+        if (!dataBrowser)
+            return
+        if (currentIndex !== dataBrowser.currentRow)
+            currentIndex = dataBrowser.currentRow
+        if (currentIndex >= 0 && currentIndex < count)
+            positionViewAtIndex(currentIndex, ListView.Contain)
     }
 
-    function updateCurrentIndexFromSelectionViewId() {
-        if (!sortedModel) return
-        var idx = sortedModel.find(_currentScene.selectedViewId, "viewId")
-        if (idx >= 0) {
-            if (root.currentIndex !== idx) {
-                root.currentIndex = idx
-            }
-            sortedModel.selectedIndex = idx
+    /// Return the text of the fields of `record` other than its image and its key
+    function details(record) {
+        var recordModel = dataBrowser ? dataBrowser.recordModel : null
+        if (!recordModel || !record)
+            return ""
+        var lines = []
+        var fields = recordModel.fields
+        for (var i = 0; i < fields.length; i++) {
+            var field = fields[i]
+            if (field.name === recordModel.imageField || field.name === recordModel.keyField)
+                continue
+            var value = record[field.name]
+            if (value === undefined || value === null)
+                continue
+            if (field.type === "bool")
+                value = value ? "Yes" : "No"
+            lines.push(field.label + ": " + value)
         }
+        return lines.join("\n")
     }
-    
-    onCurrentItemChanged: {
-        if (root.currentItem) {
-            if (tempCameraInit !== null && root.currentIndex == 0)
-                _currentScene.selectedViewId = -1
-            _currentScene.selectedViewId = root.currentItem.viewpoint.get("viewId").value
-            if (sortedModel && sortedModel.selectedIndex !== root.currentIndex) {
-                sortedModel.selectedIndex = root.currentIndex
-                sortedModel.selectedIndices = [root.currentIndex]
-            }
-        } else {
-            _currentScene.selectedViewId = "-1"
-        }
+
+    Component.onCompleted: syncCurrentIndex()
+
+    // Keyboard navigation changes the current record
+    onCurrentIndexChanged: {
+        if (dataBrowser)
+            dataBrowser.setCurrentRow(currentIndex)
     }
 
     // Update list item when corresponding thumbnail is computed
     Connections {
         target: ThumbnailCache
         function onThumbnailCreated(imgSource, callerID) {
-            let item = root.itemAtIndex(callerID);
+            let item = root.itemAtIndex(callerID)
             if (item && item.source === imgSource) {
                 item.updateThumbnail()
                 return
@@ -94,139 +87,41 @@ ListView {
         }
     }
 
-    model: sortedModel
-
-    // Keyboard shortcut to change current image group
-    Keys.priority: Keys.BeforeItem
     Keys.onPressed: function(event) {
-        if (event.modifiers & Qt.AltModifier) {
-            if (event.key === Qt.Key_Right && dataBrowser && dataBrowser.cameraInits) {
-                _currentScene.cameraInitIndex = Math.min(dataBrowser.cameraInits.count - 1, dataBrowser.cameraInitIndex + 1)
-                event.accepted = true
-            } else if (event.key === Qt.Key_Left) {
-                _currentScene.cameraInitIndex = Math.max(0, dataBrowser.cameraInitIndex - 1)
-                event.accepted = true
-            }
-        } else {
-            if (event.key === Qt.Key_Down) {
-                root.incrementCurrentIndex()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Up) {
-                root.decrementCurrentIndex()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Tab) {
-                if (searchBar)
-                    searchBar.forceActiveFocus()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Escape) {
-                if (sortedModel)
-                    sortedModel.selectedIndices = [sortedModel.selectedIndex]
-                event.accepted = true
-            }
+        if (!dataBrowser)
+            return
+        if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier) {
+            dataBrowser.removeAll()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Delete) {
+            dataBrowser.removeSelected()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Escape) {
+            dataBrowser.clearMultiSelection()
+            event.accepted = true
         }
     }
 
-    // Explanatory placeholder when no image has been added yet
-    Column {
-        id: dropImagePlaceholder
-        anchors.centerIn: parent
-        visible: (m && m.viewpoints ? m.viewpoints.count === 0 : true) && (!intrinsicsFilterButton || !intrinsicsFilterButton.checked)
-        spacing: 4
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: MaterialIcons.photo_library
-            font.pointSize: 24
-            font.family: MaterialIcons.fontFamily
-        }
-        Label {
-            text: "Drop Image Files / Folders"
-        }
-    }
-    
-    // Placeholder when the filtered images list is empty
-    Column {
-        id: noImageImagePlaceholder
-        anchors.centerIn: parent
-        visible: (m && m.viewpoints ? m.viewpoints.count !== 0 : false) && !dropImagePlaceholder.visible && root.count === 0 && (!intrinsicsFilterButton || !intrinsicsFilterButton.checked)
-        spacing: 4
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: MaterialIcons.filter_none
-            font.pointSize: 24
-            font.family: MaterialIcons.fontFamily
-        }
-        Label {
-            text: "No images in this filtered view"
-        }
-    }
+    delegate: RecordDelegate {
+        width: ListView.view ? ListView.view.width : 0
+        height: root.cellHeight
+        layoutMode: 1
+        cellID: index
+        imagePath: model.image
+        caption: model.image ? Filepath.basename(model.image) : model.key
+        details: root.details(model.record)
+        displayThumbnail: root.displayThumbnail
+        isCurrentItem: root.dataBrowser ? index === root.dataBrowser.currentRow : false
+        isInMultiSelection: root.dataBrowser ? root.dataBrowser.selectedRows.indexOf(index) >= 0 : false
 
-    DropArea {
-        id: dropArea
-        anchors.fill: parent
-        enabled: m && !m.readOnly && (!intrinsicsFilterButton || !intrinsicsFilterButton.checked)
-        keys: ["text/uri-list"]
-        
-        property int nbDraggedFiles: 0
-        property var filesByType: ({})
-        property int nbMeshroomScenes: 0
-        
-        onEntered: function(drag) {
-            nbDraggedFiles = drag.urls.length
-            filesByType = _currentScene.getFilesByTypeFromDrop(drag.urls)
-            nbMeshroomScenes = filesByType["meshroomScenes"].length + filesByType["meshroomTemplates"].length
-        }
-        onDropped: function(drop) {
-            if (nbMeshroomScenes == nbDraggedFiles || nbMeshroomScenes == 0) {
-                if (dataBrowser)
-                    dataBrowser.filesDropped(filesByType)
-            } else {
-                if (errorDialog)
-                    errorDialog.open()
-            }
-        }
-
-        // Background opacifier
-        Rectangle {
-            visible: dropArea.containsDrag
-            anchors.fill: parent
-            color: dataBrowser ? dataBrowser.palette.window : palette.window
-            opacity: 0.8
-        }
-
-        Label {
-            id: addArea
-            anchors.fill: parent
-            visible: dropArea.containsDrag
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: {
-                if (dropArea.nbMeshroomScenes != dropArea.nbDraggedFiles && dropArea.nbMeshroomScenes != 0) {
-                    return "Cannot Add Meshroom Files And Images Together"
-                }
-
-                if (dropArea.nbMeshroomScenes == 1 && dropArea.nbMeshroomScenes == dropArea.nbDraggedFiles) {
-                    return "Open Meshroom File"
-                } else if (dropArea.nbMeshroomScenes == dropArea.nbDraggedFiles) {
-                    return "Only One Meshroom File"
-                } else {
-                    return "Add Images"
-                }
-            }
-            font.bold: true
-            background: Rectangle {
-                color: dropArea.containsDrag ? parent.palette.highlight : parent.palette.window
-                opacity: 0.8
-                border.color: parent.palette.highlight
-            }
-        }
-    }
-
-    MouseArea {
-        anchors.fill: parent
         onPressed: function(mouse) {
-            if (mouse.button == Qt.LeftButton)
-                root.forceActiveFocus()
-            mouse.accepted = false
+            root.forceActiveFocus()
+            if (!root.dataBrowser)
+                return
+            if (mouse.button === Qt.RightButton)
+                root.dataBrowser.openRecordMenu(index, imagePath)
+            else
+                root.dataBrowser.selectRow(index, mouse.modifiers)
         }
     }
 }

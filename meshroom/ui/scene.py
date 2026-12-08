@@ -2,7 +2,6 @@ import json
 import logging
 import math
 import os
-from collections.abc import Iterable
 from multiprocessing.pool import ThreadPool
 from threading import Thread
 from typing import Callable, Optional
@@ -23,6 +22,7 @@ from meshroom.core.evaluation import MathEvaluator
 from meshroom.core.plugins.base import NodeDescProviderStatus
 
 from meshroom.ui import commands
+from meshroom.ui.dataBrowserModel import DataBrowser
 from meshroom.ui.graph import UIGraph
 from meshroom.ui.utils import makeProperty
 from meshroom.ui.viewpointLookup import ViewpointLookup
@@ -370,7 +370,9 @@ class Scene(UIGraph):
 
         self.cameraInitChanged.connect(self.onCameraInitChanged)
 
-        self._tempCameraInit = None
+        # - Data Browser: shows the data of the node double-clicked in the Graph Editor, if it provides some
+        self._dataBrowser = DataBrowser(parent=self)
+        self._dataBrowser.sourceChanged.connect(self.onDataBrowserSourceChanged)
 
         self.importImagesFailed.connect(self.onImportImagesFailed)
 
@@ -408,6 +410,7 @@ class Scene(UIGraph):
     def clear(self):
         self.clearActiveNodes()
         self._viewpointLookup.clear()
+        self._dataBrowser.clear()
         super().clear()
         self.setActive(False)
 
@@ -568,7 +571,7 @@ class Scene(UIGraph):
     def onGraphChanged(self):
         """ React to the change of the internal graph. """
         self.selectedViewId = "-1"
-        self.tempCameraInit = None
+        self._dataBrowser.clear()
         self.updateCameraInits()
         self.resetActiveNodePerCategory()
         self.sfm = self.lastSfmNode()
@@ -582,9 +585,7 @@ class Scene(UIGraph):
     def getViewpoints(self):
         """ Return the Viewpoints model. """
         # TODO: handle multiple Viewpoints models
-        if self.tempCameraInit:
-            return self.tempCameraInit.viewpoints.value
-        elif self._cameraInit:
+        if self._cameraInit:
             return self._cameraInit.viewpoints.value
         else:
             return QObjectListModel(parent=self)
@@ -601,15 +602,6 @@ class Scene(UIGraph):
         # Manually emit the signal to ensure the active CameraInit index is always up-to-date in the UI
         self.cameraInitChanged.emit()
 
-    def getCameraInitIndex(self):
-        if not self._cameraInit:
-            # No CameraInit node
-            return -1
-        if not self._cameraInit.graph:
-            # The CameraInit node is a temporary one not attached to a graph
-            return -1
-        return self._cameraInits.indexOf(self._cameraInit)
-
     def setCameraInitIndex(self, idx):
         camInit = self._cameraInits[idx] if self._cameraInits else None
         self.cameraInit = camInit
@@ -622,27 +614,25 @@ class Scene(UIGraph):
             return
         self.setCameraInitIndex(self._cameraInits.indexOf(node))
 
-    @Slot()
-    def clearTempCameraInit(self):
-        self.tempCameraInit = None
+    def onDataBrowserSourceChanged(self):
+        """ Make the current CameraInit follow the Data Browser source: the source itself if it is a CameraInit,
+        else its first upstream CameraInit; unchanged if there is none. """
+        source = self._dataBrowser.source
+        if source is None or not self._graph:
+            return
+        for node in self._graph.dfsOnFinish([source])[0]:
+            if node.nodeType == "CameraInit":
+                if node in self._cameraInits.objectList():
+                    self.setCameraInitNode(node)
+                return
 
-    @Slot(QObject, str)
-    def setupTempCameraInit(self, node, attrName):
-        if not node or not attrName:
-            self.tempCameraInit = None
+    @Slot(list)
+    def removeImagesByViewIds(self, viewIds: list):
+        """ Remove the images of the current CameraInit whose viewId (compared as a str) is in `viewIds`. """
+        if not self._cameraInit:
             return
-        sfmFile = node.attribute(attrName).value
-        if not sfmFile or not os.path.isfile(sfmFile):
-            self.tempCameraInit = None
-            return
-        nodeDesc = meshroom.core.pluginManager.getNodeDescProvider("CameraInit").nodeDescClass()
-        views, intrinsics = nodeDesc.readSfMData(sfmFile)
-        tmpCameraInit = Node("CameraInit", viewpoints=views, intrinsics=intrinsics)
-        tmpCameraInit.locked = True
-        self.tempCameraInit = tmpCameraInit
-        rootNode = self.graph.dfsOnFinish([node])[0][0]
-        if rootNode.nodeType == "CameraInit":
-            self.setCameraInitNode(rootNode)
+        ids = {str(v) for v in viewIds}
+        self.removeImages([vp for vp in self._cameraInit.viewpoints.value if str(vp.viewId.value) in ids])
 
     @Slot(QObject, result=QVector3D)
     def getAutoFisheyeCircle(self, panoramaInit):
@@ -974,16 +964,6 @@ class Scene(UIGraph):
         # in other threads that computation is over
         self.intrinsicsBuilt.emit(cameraInit, views, intrinsics, rebuild)
 
-    @Slot(Node)
-    def rebuildIntrinsics(self, cameraInit):
-        """
-        Rebuild intrinsics of 'cameraInit' from scratch.
-
-        Args:
-            cameraInit (Node): the CameraInit node
-        """
-        self._workerThreads.apply_async(func=self.buildIntrinsics, args=(cameraInit, (), True,))
-
     def onIntrinsicsAvailable(self, cameraInit, views, intrinsics, rebuild=False):
         """ Update CameraInit with given views and intrinsics. """
         commandTitle = "Add {} Images"
@@ -1002,6 +982,9 @@ class Scene(UIGraph):
                 self.setAttribute(cameraInit.viewpoints, views)
                 self.setAttribute(cameraInit.intrinsics, intrinsics)
         self.cameraInit = cameraInit
+        # Show the imported images if the Data Browser shows nothing yet (fresh or just opened project)
+        if self._dataBrowser.source is None:
+            self._dataBrowser.setCandidate(cameraInit)
 
     def setBuildingIntrinsics(self, value):
         if self._buildingIntrinsics == value:
@@ -1012,9 +995,7 @@ class Scene(UIGraph):
     activeNodes = makeProperty(QObject, "_activeNodes", resetOnDestroy=True)
     cameraInitChanged = Signal()
     cameraInit = makeProperty(QObject, "_cameraInit", cameraInitChanged, resetOnDestroy=True)
-    tempCameraInitChanged = Signal()
-    tempCameraInit = makeProperty(QObject, "_tempCameraInit", tempCameraInitChanged, resetOnDestroy=True)
-    cameraInitIndex = Property(int, getCameraInitIndex, setCameraInitIndex, notify=cameraInitChanged)
+    dataBrowser = Property(QObject, lambda self: self._dataBrowser, constant=True)
     viewpoints = Property(QObject, getViewpoints, notify=cameraInitChanged)
     cameraInits = Property(QObject, lambda self: self._cameraInits, constant=True)
     importImagesFailed = Signal(str)
@@ -1130,23 +1111,6 @@ class Scene(UIGraph):
         self._setSfm(node)
 
     @Slot(QObject, result=bool)
-    def isInViews(self, viewpoint):
-        if not viewpoint:
-            return False
-        # keys are strings (faster lookup)
-        return str(viewpoint.viewId.value) in self._views
-
-    @Slot(QObject, result=bool)
-    def isReconstructed(self, viewpoint):
-        if not viewpoint:
-            return False
-        # fetch up-to-date poseId from sfm result (in case of rigs, poseId might have changed)
-        if not self._views:
-            return False
-        view = self._views.get(str(viewpoint.poseId.value), None)  # keys are strings (faster lookup)
-        return view.get('poseId', -1) in self._poses if view else False
-
-    @Slot(QObject, result=bool)
     def hasValidIntrinsic(self, viewpoint):
         # keys are strings (faster lookup)
         allIntrinsicIds = [i.intrinsicId.value for i in self._cameraInit.intrinsics.value]
@@ -1221,14 +1185,6 @@ class Scene(UIGraph):
         self._viewpointLookupRevision += 1
         self.viewpointLookupRevisionChanged.emit()
 
-    def reconstructedCamerasCount(self):
-        """ Get the number of reconstructed cameras in the current context. """
-        viewpoints = self.getViewpoints()
-        # Check that the object is iterable to avoid error with undefined Qt Property
-        if not isinstance(viewpoints, Iterable):
-            return 0
-        return len([v for v in viewpoints if self.isReconstructed(v)])
-
     @Slot(QObject, result="QVariant")
     def getSolvedIntrinsics(self, viewpoint):
         """ Return viewpoint's solved intrinsics if it has been reconstructed, None otherwise.
@@ -1298,10 +1254,6 @@ class Scene(UIGraph):
     sfm = Property(QObject, getSfm, setSfm, notify=sfmChanged)
 
     sfmReportChanged = Signal()
-    # convenient property for QML binding re-evaluation when sfm report changes
-    sfmReport = Property(bool, lambda self: len(self._poses) > 0, notify=sfmReportChanged)
-
-    nbCameras = Property(int, reconstructedCamerasCount, notify=sfmReportChanged)
 
     # Provides the path of the image that is currently displayed
     # This is an alternative to "selectedViewpoint.attribute.path.value" for images that are displayed

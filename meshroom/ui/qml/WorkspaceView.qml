@@ -20,7 +20,6 @@ Item {
     id: root
 
     property variant currentScene: _currentScene
-    readonly property variant cameraInits: _currentScene ? _currentScene.cameraInits : null
     property bool readOnly: false
     property alias panel3dViewer: panel3dViewerLoader.item
     readonly property Viewer2D viewer2D: viewer2D
@@ -73,16 +72,13 @@ Item {
             anchors.fill: parent
             headerVisible: false
             readOnly: root.readOnly
-            cameraInits: root.cameraInits
-            cameraInit: currentScene ? currentScene.cameraInit : null
-            tempCameraInit: currentScene ? currentScene.tempCameraInit : null
-            cameraInitIndex: currentScene ? currentScene.cameraInitIndex : -1
-            onRemoveSelectedImagesRequest: function(objects) { currentScene.removeImages(objects) }
-            onAllViewpointsCleared: currentScene.selectedViewId = "-1"
+            // Images are added to the current CameraInit, whatever the source of the Data Browser
             onFilesDropped: function(drop) {
+                if (!currentScene)
+                    return
                 if (drop["meshroomScenes"].length == 1 || drop["meshroomTemplates"].length == 1) {
                     ensureSaved(function() {
-                        if (currentScene.handleFilesUrl(drop, cameraInit)) {
+                        if (currentScene.handleFilesUrl(drop, currentScene.cameraInit)) {
                             if (currentScene.graph.filepath)
                                 MeshroomApp.addRecentProjectFile(drop["meshroomScenes"][0])
                             else if (drop["meshroomTemplates"].length == 1)
@@ -92,7 +88,7 @@ Item {
                         }
                     })
                 } else {
-                    currentScene.handleFilesUrl(drop, cameraInit)
+                    currentScene.handleFilesUrl(drop, currentScene.cameraInit)
                 }
             }
         }

@@ -42,7 +42,7 @@ Where this map and the actual tree diverge, trust the tree — then update the m
 │   ├── submitters/             # Built-in render-farm submitters (drive meshroom_submit; e.g. localFarm)
 │   ├── ui/                     # User Interface layer (PySide6 / QML-based components)
 │   │   ├── qml/                # QML design layouts (GraphEditor, NodeEditor, 3D/2D Viewers, RTI Viewer)
-│   │   │   ├── DataBrowser/    # Data Browser panel (shows the images of the scene): DataBrowser, grid/list views, delegates
+│   │   │   ├── DataBrowser/    # Data Browser panel (shows the records provided by the node double-clicked in the Graph Editor): DataBrowser, grid/list/table views, delegate
 │   │   │   ├── Docking/        # Dockable panels: DockManager, DockArea, DockGroup (tabs), DockPanel, DockWindow (floating)
 │   │   │   └── Home/           # Homepage components too big for Homepage.qml: PipelineList (pipelines by category), ProjectCard (recent project)
 │   │   ├── components/         # Qt helper components exposed to QML (scene3D, scriptEditor, clipboard, materialIcons, ...)

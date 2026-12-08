@@ -387,7 +387,7 @@ For `CommandLineNode`, range placeholders are automatically injected into `comma
 
 ## Data shown in the Data Browser
 
-A node descriptor can provide tabular data to the Data Browser panel by overriding `getBrowsableData(self, node)`. It returns `None` (the default), a `desc.BrowsableData`, or a loader.
+A node descriptor can provide tabular data to the Data Browser panel by overriding `getBrowsableData(self, node)`: it is called when the node is double-clicked in the Graph Editor, and again when its status or its folder changes. It returns `None` (the default), a `desc.BrowsableData`, or a loader.
 
 ```python
 def getBrowsableData(self, node):

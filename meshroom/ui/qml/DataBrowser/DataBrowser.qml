@@ -1,804 +1,477 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQml.Models
-import Qt.labs.qmlmodels
 
 import Controls 1.0
 import MaterialIcons 2.2
 import Utils 1.0
 
 /**
- * DataBrowser displays as a grid of Images a model containing Viewpoints objects.
- * It manages a model of multiple CameraInit nodes as individual groups.
+ * DataBrowser displays the records provided by its source node (see `_currentScene.dataBrowser`):
+ * as thumbnails (grid or list) when the records have an image field, as a table otherwise.
+ *
+ * It owns the current record and the multi-selection, shared by the views: the current record is published as
+ * the UI-wide selection (`_currentScene.selectedViewId`) through its key, and follows that selection.
  */
 
 Panel {
     id: root
 
-    property variant cameraInits
-    property variant cameraInit
-    property int cameraInitIndex
-    property variant tempCameraInit
-
-    readonly property var currentItem: layoutLoader.item ? layoutLoader.item.currentItem : null
-    readonly property string currentItemSource: currentItem ? currentItem.source : ""
-    readonly property var currentItemMetadata: currentItem ? currentItem.metadata : undefined
-    readonly property int centerViewId: (_currentScene && _currentScene.sfmTransform) ? parseInt(_currentScene.sfmTransform.attribute("transformation").value) : 0
-    readonly property var browserView: layoutLoader.item  // This now references the loaded view (grid or list)
-
     property int defaultCellSize: 160
     property bool readOnly: false
 
     enum LayoutModes {
-        Grid=0,
-        List=1
+        Grid = 0,
+        List = 1,
+        Table = 2
     }
 
+    /// The layout chosen by the user
     property int displayMode: DataBrowser.LayoutModes.Grid
+    /// The layout displayed: the table when the records have no image
+    readonly property int layoutMode: hasImages ? displayMode : DataBrowser.LayoutModes.Table
 
-    property var filesByType: ({})
-    property int nbMeshroomScenes: 0
-    property int nbDraggedFiles: 0
+    readonly property var browser: _currentScene ? _currentScene.dataBrowser : null
+    readonly property var source: browser ? browser.source : null
+    readonly property var recordModel: browser ? browser.model : null
+    readonly property string browserState: browser ? browser.state : "empty"
+    readonly property bool hasImages: recordModel ? recordModel.imageField !== "" : false
+    /// The records can be removed: `_currentScene` edits its current CameraInit, which must be the source
+    readonly property bool editable: !readOnly && !!source && !!_currentScene && source === _currentScene.cameraInit && source.nodeType === "CameraInit" && !source.locked
 
-    signal removeSelectedImagesRequest(var objects)
-    signal allViewpointsCleared()
+    /// Row of the current record, -1 if none
+    property int currentRow: -1
+    /// Rows of the selected records (the current one included)
+    property var selectedRows: []
+    /// From a reset of the model until the selection is restored: the views' index changes are not user choices
+    property bool restoringSelection: false
+    /// Keys of the selected records before the reset of the model, to select them again after
+    property var keysToRestore: []
+    /// Key of the record to make current once removed records are gone from the model ("" if none)
+    property string keyAfterRemoval: ""
+
     signal filesDropped(var drop)
 
     title: "Data Browser"
     implicitWidth: (root.defaultCellSize + 2) * 2
 
+    // The view displays the current record, whatever changed it
+    onCurrentRowChanged: {
+        if (layoutLoader.item)
+            layoutLoader.item.syncCurrentIndex()
+    }
+    onSourceChanged: keyAfterRemoval = ""
+
+    /// Publish the key of the current record as the UI-wide selection ("-1" if none or if the records have no key)
+    function publishCurrentRow() {
+        if (!_currentScene || !recordModel)
+            return
+        _currentScene.selectedViewId = (currentRow >= 0 && recordModel.keyField !== "") ? recordModel.keyAt(currentRow) : "-1"
+    }
+
+    /// Make `row` the current record, keeping it in the selection; called by the views on a change of their index
+    function setCurrentRow(row) {
+        if (restoringSelection || row === currentRow)
+            return
+        currentRow = row
+        if (row < 0)
+            selectedRows = []
+        else if (selectedRows.indexOf(row) < 0)
+            selectedRows = [row]
+        publishCurrentRow()
+    }
+
+    /// Select `row` on a click, extending the selection with Shift (range) or Ctrl (toggle)
+    function selectRow(row, modifiers) {
+        if (restoringSelection || !recordModel || row < 0 || row >= recordModel.count)
+            return
+        if ((modifiers & Qt.ShiftModifier) && currentRow >= 0) {
+            var range = []
+            for (var i = Math.min(currentRow, row); i <= Math.max(currentRow, row); i++)
+                range.push(i)
+            selectedRows = range
+        } else if (modifiers & Qt.ControlModifier) {
+            var rows = selectedRows.slice()
+            var pos = rows.indexOf(row)
+            if (pos < 0) {
+                rows.push(row)
+            } else {
+                rows.splice(pos, 1)
+                selectedRows = rows
+                // The record leaves the selection: the current one becomes the closest selected one, if any
+                if (row === currentRow) {
+                    var closest = -1
+                    for (var r = 0; r < rows.length; r++) {
+                        if (closest < 0 || Math.abs(rows[r] - row) < Math.abs(closest - row))
+                            closest = rows[r]
+                    }
+                    currentRow = closest
+                    publishCurrentRow()
+                }
+                return
+            }
+            selectedRows = rows
+        } else {
+            selectedRows = [row]
+        }
+        if (row !== currentRow) {
+            currentRow = row
+            publishCurrentRow()
+        }
+    }
+
+    /// Keep only the current record in the selection
+    function clearMultiSelection() {
+        selectedRows = currentRow >= 0 ? [currentRow] : []
+    }
+
+    /// Select again, after a reset of the model, the records selected before and the UI-wide selection
+    function restoreSelection() {
+        var rows = []
+        var row = -1
+        var afterRemoval = -1
+        if (recordModel) {
+            for (var i = 0; i < keysToRestore.length; i++) {
+                var r = recordModel.rowOfKey(keysToRestore[i])
+                if (r >= 0 && rows.indexOf(r) < 0)
+                    rows.push(r)
+            }
+            // After a removal, the record chosen before it, even if the UI-wide selection has changed meanwhile
+            afterRemoval = keyAfterRemoval !== "" ? recordModel.rowOfKey(keyAfterRemoval) : -1
+            var selectedKey = _currentScene ? _currentScene.selectedViewId : "-1"
+            if (afterRemoval >= 0) {
+                row = afterRemoval
+                rows = [row]
+            } else if (selectedKey !== "-1") {
+                row = recordModel.rowOfKey(selectedKey)
+            }
+        }
+        // The current record is part of the selection, and there is no selection without a current record
+        if (row < 0)
+            rows = []
+        else if (rows.indexOf(row) < 0)
+            rows = [row]
+        keysToRestore = []
+        keyAfterRemoval = ""
+        currentRow = row
+        selectedRows = rows
+        restoringSelection = false
+        if (layoutLoader.item)
+            layoutLoader.item.syncCurrentIndex()
+        if (afterRemoval >= 0)
+            publishCurrentRow()
+    }
+
+    function selectedKeys() {
+        var keys = []
+        if (!recordModel || recordModel.keyField === "")
+            return keys
+        for (var i = 0; i < selectedRows.length; i++) {
+            var key = recordModel.keyAt(selectedRows[i])
+            if (key !== "")
+                keys.push(key)
+        }
+        return keys
+    }
+
+    /// Remove the selected records from the source; the next record left becomes the current one
+    function removeSelected() {
+        if (!editable || !recordModel || !_currentScene || restoringSelection)
+            return
+        var keys = selectedKeys()
+        if (keys.length === 0)
+            return
+        if (keys.length === recordModel.count) {
+            removeAll()
+            return
+        }
+        // The first unselected record after the last selected one, else before the first selected one
+        var sorted = selectedRows.slice().sort(function(a, b) { return a - b })
+        var next = -1
+        for (var i = sorted[sorted.length - 1] + 1; i < recordModel.count && next < 0; i++) {
+            if (sorted.indexOf(i) < 0)
+                next = i
+        }
+        for (var j = sorted[0] - 1; j >= 0 && next < 0; j--) {
+            if (sorted.indexOf(j) < 0)
+                next = j
+        }
+        // Published before the removal, and made current again when the model is reset without the removed records
+        keyAfterRemoval = next >= 0 ? recordModel.keyAt(next) : ""
+        _currentScene.selectedViewId = next >= 0 ? keyAfterRemoval : "-1"
+        _currentScene.removeImagesByViewIds(keys)
+    }
+
+    function removeAll() {
+        if (!editable || !_currentScene)
+            return
+        _currentScene.selectedViewId = "-1"
+        _currentScene.removeAllImages()
+    }
+
+    /// Open the context menu of the record at `row` whose image is `imagePath` ("" if none); its actions apply to
+    /// the selection, which becomes that record if it was not selected
+    function openRecordMenu(row, imagePath) {
+        if (selectedRows.indexOf(row) < 0)
+            selectRow(row, Qt.NoModifier)
+        if (imagePath === "" && !editable)
+            return
+        recordMenu.imagePath = imagePath
+        recordMenu.popup()
+    }
+
+    Connections {
+        target: root.recordModel
+        function onModelAboutToBeReset() {
+            // Successive resets (the source cleared, then loaded) keep the keys read before the first one
+            if (root.restoringSelection)
+                return
+            root.restoringSelection = true
+            root.keysToRestore = root.selectedKeys()
+        }
+        function onModelReset() {
+            ThumbnailCache.clearRequests()
+            // Restored once the views have handled the reset, which may change their index meanwhile
+            restoreTimer.restart()
+        }
+    }
+
+    Timer {
+        id: restoreTimer
+        interval: 0
+        onTriggered: root.restoreSelection()
+    }
+
+    // The current record follows the UI-wide selection
     Connections {
         target: _currentScene
-
-        function onCameraInitChanged() {
-            nodesCB.currentIndex = root.cameraInitIndex
-            sortedModel.clearMultiSelection(false)
-        }
-    }
-
-    QtObject {
-        id: m
-        property variant currentCameraInit: _currentScene && _currentScene.tempCameraInit ? _currentScene.tempCameraInit : root.cameraInit
-        property variant viewpoints: currentCameraInit ? currentCameraInit.attribute('viewpoints').value : undefined
-        property variant intrinsics: currentCameraInit ? currentCameraInit.attribute('intrinsics').value : undefined
-        property bool readOnly: ((_currentScene && currentCameraInit) ? currentCameraInit.locked : root.readOnly) || displayHDR.checked
-
-        onViewpointsChanged: {
-            ThumbnailCache.clearRequests()
-        }
-
-        onIntrinsicsChanged: {
-            parseIntr()
-        }
-    }
-
-    property variant parsedIntrinsic
-    property int numberOfIntrinsics: m.intrinsics ? m.intrinsics.count : 0
-    onNumberOfIntrinsicsChanged: {
-        parseIntr()
-    }
-
-    function changeCurrentIndex(newIndex) {
-        _currentScene.cameraInitIndex = newIndex
-    }
-
-    function populate_model() {
-        if (!intrinsicModel.ready) {
-            // If the TableModel is not done being instantiated, do nothing
-            return
-        }
-
-        intrinsicModel.clear()
-        for (var intr in parsedIntrinsic) {
-            intrinsicModel.appendRow(parsedIntrinsic[intr])
-        }
-    }
-
-    function parseIntr() {
-        parsedIntrinsic = []
-        if (!m.intrinsics) {
-            return
-        }
-
-        // Loop through all intrinsics
-        for (var i = 0; i < m.intrinsics.count; ++i) {
-            var intrinsic = {}
-
-            // Loop through all attributes
-            for (var j = 0; j < m.intrinsics.at(i).value.count; ++j) {
-                var currentAttribute = m.intrinsics.at(i).value.at(j)
-                if (currentAttribute.type === "GroupAttribute") {
-                    for (var k = 0; k < currentAttribute.value.count; ++k) {
-                        intrinsic[currentAttribute.name + "." + currentAttribute.value.at(k).name] = currentAttribute.value.at(k)
-                    }
-                } else if (currentAttribute.type === "ListAttribute") {
-                    // Not needed for now
-                } else {
-                    intrinsic[currentAttribute.name] = currentAttribute
+        function onSelectedViewIdChanged() {
+            if (!root.recordModel || root.restoringSelection)
+                return
+            var selectedKey = _currentScene.selectedViewId
+            if (selectedKey === "-1" || (root.currentRow >= 0 && root.recordModel.keyAt(root.currentRow) === selectedKey))
+                return
+            var row = root.recordModel.rowOfKey(selectedKey)
+            if (row < 0) {
+                // A record selected elsewhere that is not in the data: no current record, nothing published
+                if (root.recordModel.keyField !== "") {
+                    root.currentRow = -1
+                    root.selectedRows = []
                 }
+                return
             }
-            // Table Model needs to contain an entry for each column.
-            // In case of old file formats, some intrinsic keys that we display may not exist in the model.
-            // So, here we create an empty entry to enforce that the key exists in the model.
-            for (var n = 0; n < intrinsicModel.columnNames.length; ++n) {
-                var name = intrinsicModel.columnNames[n]
-                if (!(name in intrinsic)) {
-                    intrinsic[name] = {}
-                }
-            }
-            parsedIntrinsic[i] = intrinsic
+            root.currentRow = row
+            root.selectedRows = [row]
         }
-        populate_model()
-    }
-
-    function toggleDisplayMode() {
-        displayMode = displayMode === DataBrowser.LayoutModes.Grid ? 
-            DataBrowser.LayoutModes.List : DataBrowser.LayoutModes.Grid
     }
 
     headerBar: RowLayout {
-        SearchBar {
-            id: searchBar
-            toggle: true  // Enable toggling the actual text field by the search button
-            Layout.minimumWidth: searchBar.width
-            maxWidth: 150
+        spacing: 2
+
+        BusyIndicator {
+            running: root.browserState === "loading"
+            visible: running
+            padding: 0
+            implicitWidth: 16
+            implicitHeight: 16
+        }
+
+        Label {
+            visible: root.source !== null
+            text: root.source ? "<b>" + root.source.label + "</b>" + (root.source.label !== root.source.defaultLabel ? " (" + root.source.defaultLabel + ")" : "") : ""
+            elide: Text.ElideRight
+            Layout.maximumWidth: 200
+        }
+
+        Label {
+            visible: root.browserState === "noData"
+            text: "No data"
+            font.italic: true
         }
 
         MaterialToolButton {
-            text: root.displayMode === DataBrowser.LayoutModes.Grid ? MaterialIcons.view_list : MaterialIcons.view_module
-            font.pointSize: 11
-            padding: 2
-            ToolTip.text: "Switch the layout to " + root.displayMode === DataBrowser.LayoutModes.Grid ? "List" : "Grid"
-            ToolTip.visible: hovered
-            onClicked: root.toggleDisplayMode()
-        }
-
-        MaterialToolButton {
-            text: MaterialIcons.more_vert
+            text: MaterialIcons.view_module
             font.pointSize: 11
             padding: 2
             checkable: true
-            checked: browserMenu.visible
-            onClicked: browserMenu.open()
-            Menu {
-                id: browserMenu
-                y: parent.height
-                x: -width + parent.width
-                MenuItem {
-                    text: "Edit Sensor Database..."
-                    onTriggered: {
-                        sensorDBDialog.open()
-                    }
-                }
+            checked: root.layoutMode === DataBrowser.LayoutModes.Grid
+            enabled: root.hasImages
+            ToolTip.text: "Grid"
+            ToolTip.visible: hovered
+            onClicked: root.displayMode = DataBrowser.LayoutModes.Grid
+        }
 
-                Menu {
-                    title: "Advanced"
-                    Action {
-                        id: displayViewIdsAction
-                        text: "Display View IDs"
-                        checkable: true
-                    }
-                }
-            }
+        MaterialToolButton {
+            text: MaterialIcons.view_list
+            font.pointSize: 11
+            padding: 2
+            checkable: true
+            checked: root.layoutMode === DataBrowser.LayoutModes.List
+            enabled: root.hasImages
+            ToolTip.text: "List"
+            ToolTip.visible: hovered
+            onClicked: root.displayMode = DataBrowser.LayoutModes.List
+        }
+
+        MaterialToolButton {
+            text: MaterialIcons.table_chart
+            font.pointSize: 11
+            padding: 2
+            checkable: true
+            checked: root.layoutMode === DataBrowser.LayoutModes.Table
+            ToolTip.text: "Table"
+            ToolTip.visible: hovered
+            onClicked: root.displayMode = DataBrowser.LayoutModes.Table
         }
     }
 
-    SensorDBDialog {
-        id: sensorDBDialog
-        sensorDatabase: cameraInit ? Filepath.stringToUrl(cameraInit.attribute("sensorDatabase").evalValue) : ""
-        readOnly: _currentScene ? _currentScene.computing : false
-        onUpdateIntrinsicsRequest: _currentScene.rebuildIntrinsics(cameraInit)
-    }
-
-    SortFilterDelegateModel {
-        id: sortedModel
-        model: m.viewpoints
-        sortRole: "path.basename"
-        filters: displayViewIdsAction.checked ? filtersWithViewIds : filtersBasic
-        property var filtersBasic: [
-            {role: "path", value: searchBar.text},
-            {role: "viewId.isReconstructed", value: reconstructionFilter}
-        ]
-        property var filtersWithViewIds:  [
-            [
-                {role: "path", value: searchBar.text}, 
-                {role: "viewId.asString", value: searchBar.text}
-            ], 
-            {role: "viewId.isReconstructed", value: reconstructionFilter}
-        ]
-        property var reconstructionFilter: undefined
-
-        // Override modelData to return basename of viewpoint's path for sorting
-        function modelData(item, roleName_) {
-            var roleNameAndCmd = roleName_.split(".")
-            var roleName = roleName_
-            var cmd = ""
-            if (roleNameAndCmd.length >= 2) {
-                roleName = roleNameAndCmd[0]
-                cmd = roleNameAndCmd[1]
-            }
-            if (cmd === "isReconstructed")
-                return _currentScene.isReconstructed(item.model.object);
-
-            var value = item.model.object.childAttribute(roleName).value;
-            if (cmd === "basename")
-                return Filepath.basename(value);
-            if (cmd === "asString") 
-                return value.toString();
-
-            return value
-        }
-
-        property int selectedIndex: -1
-        property var selectedIndices: []
-
-        function toggleIndex(idx) {
-            var newArr = selectedIndices.slice()
-            var pos = newArr.indexOf(idx)
-            if (pos >= 0) {
-                newArr.splice(pos, 1)
-            } else {
-                newArr.push(idx)
-            }
-            selectedIndices = newArr
-        }
-
-        function selectRange(from, to) {
-            var newArr = []
-            var start = Math.min(from, to)
-            var end = Math.max(from, to)
-            for (var i = start; i <= end; i++) {
-                newArr.push(i)
-            }
-            selectedIndices = newArr
-        }
-
-        function clearMultiSelection(keepPosition) {
-            if (keepPosition) {
-                // Pick the lowest selected index as the landing position; after removal
-                // the next surviving item slides up to that slot.
-                // Clamp to the last remaining item in case the selection was at the tail.
-                var sortedSel = selectedIndices.slice().sort(function(a, b){ return a - b })
-                var remainingCount = count - selectedIndices.length
-                selectedIndex = Math.min(sortedSel[0], remainingCount - 1)
-                selectedIndices = [selectedIndex]
-            } else {
-                selectedIndex = -1
-                selectedIndices = []
-            }
-        }
-
-        delegate: RecordDelegate {
-            id: imageDelegate
-
-            layoutMode: root.displayMode
-            viewpoint: object.value
-            cellID: DelegateModel.filteredIndex
-            width: layoutLoader.item ? (displayMode === DataBrowser.LayoutModes.List ? layoutLoader.item.width : layoutLoader.item.cellWidth) : 0
-            height: layoutLoader.item ? layoutLoader.item.cellHeight : 0
-
-            readOnly: m.readOnly
-            displayViewId: displayViewIdsAction.checked
-            displayThumbnail: thumbnailSizeSlider.value > thumbnailSizeSlider.from
-            visible: !intrinsicsFilterButton.checked
-            
-            parentModel: sortedModel
-
-            onPressed: function(mouse) {
-                if (mouse.button !== Qt.LeftButton)
-                    return
-                if (layoutLoader.item) {
-                    var idx = DelegateModel.filteredIndex
-                    if (mouse.modifiers & Qt.ShiftModifier && sortedModel.selectedIndex >= 0) {
-                        // Range select from last selectedIndex to clicked item
-                        sortedModel.selectRange(sortedModel.selectedIndex, idx)
-                    } else if (mouse.modifiers & Qt.ControlModifier) {
-                        // Toggle this item's selection
-                        sortedModel.toggleIndex(idx)
-                        // If the item is being removed from the selection, then we should return
-                        // before setting the current index: this prevents highlighting the item which is being
-                        // removed, as it could be confusing for the user
-                        if (sortedModel.selectedIndices.indexOf(idx) < 0) {
-                            if (sortedModel.selectedIndices.length === 0) {
-                                // Last item deselected: clear the viewer entirely
-                                sortedModel.selectedIndex = -1
-                                layoutLoader.item.currentIndex = -1
-                                _currentScene.selectedViewId = "-1"
-                            } else if (idx === sortedModel.selectedIndex) {
-                                // The currently viewed item was deselected: move to the
-                                // closest remaining selected item.
-                                var remaining = sortedModel.selectedIndices
-                                var next = remaining[0]
-                                var minDist = Math.abs(remaining[0] - idx)
-                                for (var r = 1; r < remaining.length; r++) {
-                                    var dist = Math.abs(remaining[r] - idx)
-                                    if (dist < minDist) {
-                                        minDist = dist
-                                        next = remaining[r]
-                                    }
-                                }
-                                sortedModel.selectedIndex = next
-                                layoutLoader.item.currentIndex = next
-                            }
-                            return
-                        }
-                    } else {
-                        // Normal click: clear multi-selection, select only this item
-                        sortedModel.selectedIndices = [idx]
-                    }
-                    // Update selectedIndex before currentIndex to prevent onCurrentItemChanged
-                    // from incorrectly resetting the multi-selection
-                    sortedModel.selectedIndex = idx
-                    layoutLoader.item.currentIndex = idx
-                }
-            }
-
-            function sendRemoveSelectedRequest() {
-                if (readOnly)
-                    return
-
-                // Capture delegate-scope references immediately: this prevents falling into
-                // cases where "sortedModel" is unresolvable because the delegate has been destroyed before
-                // the line accessing "sortedModel" is reached
-                var model = sortedModel
-                var view = root.browserView
-
-                // If all the images are selected, we can just remove all of them at once
-                if (model.selectedIndices.length === m.viewpoints.count) {
-                    removeAllImages()
-                    return
-                }
-
-                var objects = []
-                for (var i = 0; i < model.selectedIndices.length; i++) {
-                    var obj = model.getObjectAt(model.selectedIndices[i])
-                    if (obj)
-                        objects.push(obj)
-                }
-                if (objects.length > 0) {
-                    root.removeSelectedImagesRequest(objects)
-                    model.clearMultiSelection(true)
-
-                    // Restore a sensible position once the model has finished updating
-                    var targetIndex = model.selectedIndex
-                    Qt.callLater(function() {
-                        if (targetIndex >= 0 && view) {
-                            view.currentIndex = targetIndex
-                            view.makeCurrentItemVisible()
-                        }
-                    })
-                }
-
-                // If the last image has been removed, make sure the viewpoints and intrinsics are reset
-                if (m.viewpoints !== undefined && m.viewpoints.count === 0)
-                    root.allViewpointsCleared()
-            }
-
-            function removeAllImages() {
-                _currentScene.removeAllImages()
-                _currentScene.selectedViewId = "-1"
-            }
-
-            onRemoveSelectedRequest: sendRemoveSelectedRequest()
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Delete && event.modifiers === Qt.ShiftModifier) {
-                    removeAllImages()
-                } else if (event.key === Qt.Key_Delete) {
-                    sendRemoveSelectedRequest()
-                }
-            }
-            onRemoveAllImagesRequest: {
-                removeAllImages()
-            }
-
-            RowLayout {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: 2
-                spacing: 2
-
-                property bool valid: Qt.isQtObject(object) // object can be evaluated to null at some point during creation/deletion
-                property bool inViews: valid && _currentScene && _currentScene.sfmReport && _currentScene.isInViews(object)
-
-                // Camera Initialization indicator
-                IntrinsicsIndicator {
-                    intrinsic: parent.valid && _currentScene ? _currentScene.getIntrinsic(object) : null
-                    metadata: imageDelegate.metadata
-                }
-
-                // Rig indicator
-                Loader {
-                    id: rigIndicator
-                    property int rigId: parent.valid ? object.childAttribute("rigId").value : -1
-                    active: rigId >= 0
-                    sourceComponent: ImageBadge {
-                        property int rigSubPoseId: model.object.childAttribute("subPoseId").value
-                        text: MaterialIcons.link
-                        ToolTip.text: "<b>Rig: Initialized</b><br>" +
-                                        "Rig ID: " + rigIndicator.rigId + " <br>" +
-                                        "SubPose: " + rigSubPoseId
-                    }
-                }
-
-                // Center of SfMTransform
-                Loader {
-                    id: sfmTransformIndicator
-                    active: viewpoint && (viewpoint.get("viewId").value === centerViewId)
-                    sourceComponent: ImageBadge {
-                        text: MaterialIcons.gamepad
-                        ToolTip.text: "Camera used to define the center of the scene."
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                // Reconstruction status indicator
-                Loader {
-                    active: parent.inViews
-                    visible: active
-                    sourceComponent: ImageBadge {
-                        property bool reconstructed: _currentScene.sfmReport && _currentScene.isReconstructed(model.object)
-                        text: reconstructed ? MaterialIcons.videocam : MaterialIcons.videocam_off
-                        color: reconstructed ? Colors.green : Colors.red
-                        ToolTip.text: "<b>Camera: " + (reconstructed ? "" : "Not ") + "Reconstructed</b>"
-                    }
-                }
-            }
-        }
-    }
-
-    ColumnLayout {
+    Item {
         anchors.fill: parent
-        spacing: 4
 
         Loader {
             id: layoutLoader
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: !intrinsicsFilterButton.checked
-            
-            sourceComponent: root.displayMode === DataBrowser.LayoutModes.Grid ? gridViewComponent : listViewComponent
-            
-            onLoaded: {
-                if (item) {
-                    // Pass necessary properties to the loaded component
-                    item.m = m
-                    item.dataBrowser = root
-                    item.searchBar = searchBar
-                    item.intrinsicsFilterButton = intrinsicsFilterButton
-                    item.tempCameraInit = tempCameraInit
-                    item.errorDialog = errorDialog
-                    item.sortedModel = sortedModel
-                    item.thumbnailSizeSlider = thumbnailSizeSlider
-
-                    // Connect signals
-                    item.allViewpointsCleared.connect(root.allViewpointsCleared)
-                    
-                    // Restore currentIndex (before connecting signals to avoid unwanted selection change)
-                    item.currentIndex = sortedModel.selectedIndex
-                    
-                    // Don't scroll yet because we must make sure the layout is loaded first
-                    scrollTimer.restart()
+            anchors.fill: parent
+            sourceComponent: {
+                switch (root.layoutMode) {
+                    case DataBrowser.LayoutModes.Grid: return gridViewComponent
+                    case DataBrowser.LayoutModes.List: return listViewComponent
+                    default: return tableViewComponent
                 }
             }
         }
 
-        // Add a timer with a small delay so that we scroll after loading the layout
-        Timer {
-            id: scrollTimer
-            interval: 25
-            repeat: false
-            onTriggered: {
-                if (layoutLoader.item && _currentScene.selectedViewId > -1) {
-                    layoutLoader.item.updateCurrentIndexFromSelectionViewId()
-                    // Use another short delay for the actual scroll
-                    Qt.callLater(function() {
-                        if (layoutLoader.item && layoutLoader.item.currentIndex >= 0) {
-                            layoutLoader.item.makeCurrentItemVisible()
-                        }
-                    })
-                }
-            }
-        }
-        
         Component {
             id: gridViewComponent
             RecordGridView {
-                id: gridView
+                dataBrowser: root
+                cellSize: thumbnailSizeSlider.value
+                displayThumbnail: thumbnailSizeSlider.value > thumbnailSizeSlider.from
             }
         }
 
         Component {
             id: listViewComponent
             RecordListView {
-                id: listView
+                dataBrowser: root
+                cellHeight: thumbnailSizeSlider.value / 2
+                displayThumbnail: thumbnailSizeSlider.value > thumbnailSizeSlider.from
             }
         }
 
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: intrinsicsFilterButton.checked
-            clip: true
+        Component {
+            id: tableViewComponent
+            RecordTableView {
+                dataBrowser: root
+            }
+        }
 
-            TableView {
-                id : intrinsicTable
-                visible: intrinsicsFilterButton.checked
+        // Placeholder when there is no source
+        Column {
+            anchors.centerIn: parent
+            visible: root.browserState === "empty"
+            spacing: 4
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: MaterialIcons.dataset
+                font.pointSize: 24
+                font.family: MaterialIcons.fontFamily
+            }
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Double-click a node to browse its data"
+            }
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !root.readOnly
+                text: "or drop image files / folders"
+                font.italic: true
+            }
+        }
+
+        // Placeholder when the source has no record and records can be added
+        Column {
+            anchors.centerIn: parent
+            visible: root.editable && root.browserState === "ready" && root.recordModel !== null && root.recordModel.count === 0
+            spacing: 4
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: MaterialIcons.photo_library
+                font.pointSize: 24
+                font.family: MaterialIcons.fontFamily
+            }
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Drop Image Files / Folders"
+            }
+        }
+
+        // Dropped files are handled by the owner (see WorkspaceView), whatever the source
+        DropArea {
+            id: dropArea
+            anchors.fill: parent
+            enabled: !root.readOnly
+            keys: ["text/uri-list"]
+
+            property int nbDraggedFiles: 0
+            property var filesByType: ({})
+            property int nbMeshroomScenes: 0
+
+            onEntered: function(drag) {
+                nbDraggedFiles = drag.urls.length
+                filesByType = _currentScene ? _currentScene.getFilesByTypeFromDrop(drag.urls) : ({})
+                nbMeshroomScenes = filesByType["meshroomScenes"] ? filesByType["meshroomScenes"].length + filesByType["meshroomTemplates"].length : 0
+            }
+            onDropped: function(drop) {
+                if (nbMeshroomScenes === nbDraggedFiles || nbMeshroomScenes === 0) {
+                    root.filesDropped(filesByType)
+                } else {
+                    errorDialog.open()
+                }
+            }
+
+            // Background opacifier
+            Rectangle {
+                visible: dropArea.containsDrag
                 anchors.fill: parent
-                boundsMovement : Flickable.StopAtBounds
-
-                palette: root.palette
-
-                // Provide width for column
-                // Note no size provided for the last column (bool comp) so it uses its automated size
-                columnWidthProvider: function (column) { return intrinsicModel.columnWidths[column] }
-
-                model: intrinsicModel
-
-                delegate: IntrinsicDisplayDelegate {
-                    attribute: model.display
-                    readOnly: m.currentCameraInit ? m.currentCameraInit.locked : false
-                }
-
-                ScrollBar.horizontal: MScrollBar { id: sb }
-                ScrollBar.vertical : MScrollBar { id: sbv }
+                color: root.palette.window
+                opacity: 0.8
             }
-
-            TableModel {
-                id : intrinsicModel
-                property bool ready: false
-
-                // Hardcoded default width per column
-                property var columnWidths: [105, 75, 75, 75, 60, 60, 60, 60, 200, 60, 60, 60]
-                property var columnNames: [
-                    "intrinsicId",
-                    "initialFocalLength",
-                    "focalLength",
-                    "type",
-                    "width",
-                    "height",
-                    "sensorWidth",
-                    "sensorHeight",
-                    "serialNumber",
-                    "principalPoint.x",
-                    "principalPoint.y",
-                    "locked"
-                ]
-
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[0]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[1]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[2]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[3]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[4]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[5]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[6]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[7]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[8]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[9]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[10]]} }
-                TableModelColumn { display: function(modelIndex){return parsedIntrinsic[modelIndex.row][intrinsicModel.columnNames[11]]} }
-                //https://doc.qt.io/qt-5/qml-qt-labs-qmlmodels-tablemodel.html#appendRow-method
-
-                Component.onCompleted: {
-                    ready = true
-                    // Triggers "populate_model" in case the intrinsics have been filled while the model was
-                    // being instantiated
-                    root.populate_model()
-                }
-            }
-
-            //CODE FOR HEADERS
-            //UNCOMMENT WHEN COMPATIBLE WITH THE RIGHT QT VERSION
-            // HorizontalHeaderView {
-            //     id: horizontalHeader
-            //     syncView: tableView
-            //     anchors.left: tableView.left
-            // }
-        }
-
-        RowLayout {
-            Layout.fillHeight: false
-            visible: root.cameraInits ? root.cameraInits.count > 1 : false
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 2
-
-            ToolButton {
-                text: MaterialIcons.navigate_before
-                property string previousGroupName: {
-                    if (root.cameraInits && root.cameraInitIndex - 1 >= 0) {
-                        return root.cameraInits.at(root.cameraInitIndex - 1).label
-                    }
-                    return ""
-                }
-                font.family: MaterialIcons.fontFamily
-                ToolTip.text: "Previous Group (Alt+Left): " + previousGroupName
-                ToolTip.visible: hovered
-                enabled: nodesCB.currentIndex > 0
-                onClicked: nodesCB.decrementCurrentIndex()
-            }
-            Label {
-                id: groupLabel
-                text: "Group "
-            }
-            ComboBox {
-                id: nodesCB
-                model: {
-                    // Create an array from 1 to cameraInits.count for the
-                    // display of group indices (real indices still are from
-                    // 0 to cameraInits.count - 1)
-                    var l = [];
-                    if (root.cameraInits) {
-                        for (var i = 1; i <= root.cameraInits.count; i++) {
-                            l.push(i);
-                        }
-                    }
-                    return l;
-                }
-                implicitWidth: 40
-                currentIndex: root.cameraInitIndex
-                onActivated: root.changeCurrentIndex(currentIndex)
-            }
-            Label { text: "/ " + (root.cameraInits ? root.cameraInits.count : "Unknown") }
-            ToolButton {
-                text: MaterialIcons.navigate_next
-                property string nextGroupName: {
-                    if (root.cameraInits && root.cameraInitIndex + 1 < root.cameraInits.count) {
-                        var group = root.cameraInits.at(root.cameraInitIndex + 1)
-                        if (group)
-                            return root.cameraInits.at(root.cameraInitIndex + 1).label
-                    }
-                    return ""
-                }
-                font.family: MaterialIcons.fontFamily
-                ToolTip.text: "Next Group (Alt+Right): " + nextGroupName
-                ToolTip.visible: hovered
-                enabled: root.cameraInits ? nodesCB.currentIndex < root.cameraInits.count - 1 : false
-                onClicked: nodesCB.incrementCurrentIndex()
-            }
-        }
-
-        RowLayout {
-            Layout.fillHeight: false
-            Layout.alignment: Qt.AlignHCenter
-            visible: root.cameraInits ? root.cameraInits.count > 1 : false
 
             Label {
-                id: groupName
-                text: root.cameraInit ? "<b>" + root.cameraInit.label + "</b>" + (root.cameraInit.label !== root.cameraInit.defaultLabel ? " (" + root.cameraInit.defaultLabel + ")" : "") : ""
-                font.pointSize: 8
+                anchors.fill: parent
+                visible: dropArea.containsDrag
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: {
+                    if (dropArea.nbMeshroomScenes !== dropArea.nbDraggedFiles && dropArea.nbMeshroomScenes !== 0) {
+                        return "Cannot Add Meshroom Files And Images Together"
+                    }
+
+                    if (dropArea.nbMeshroomScenes === 1 && dropArea.nbMeshroomScenes === dropArea.nbDraggedFiles) {
+                        return "Open Meshroom File"
+                    } else if (dropArea.nbMeshroomScenes === dropArea.nbDraggedFiles) {
+                        return "Only One Meshroom File"
+                    } else {
+                        return "Add Images"
+                    }
+                }
+                font.bold: true
+                background: Rectangle {
+                    color: dropArea.containsDrag ? parent.palette.highlight : parent.palette.window
+                    opacity: 0.8
+                    border.color: parent.palette.highlight
+                }
             }
         }
     }
 
     footerContent: RowLayout {
-        // Images count
-        id: footer
-
-        function resetButtons() {
-            inputImagesFilterButton.checked = false
-            estimatedCamerasFilterButton.checked = false
-            nonEstimatedCamerasFilterButton.checked = false
-        }
-
-        MaterialToolLabelButton {
-            id : inputImagesFilterButton
-            Layout.minimumWidth: childrenRect.width
-            ToolTip.text: (layoutLoader.item && layoutLoader.item.model ? layoutLoader.item.model.count : 0) + " Input Images"
-            iconText: MaterialIcons.image
-            label: (m.viewpoints ? m.viewpoints.count : 0)
-            padding: 3
-
-            checkable: true
-            checked: true
-
-            onCheckedChanged: {
-                if (checked) {
-                    sortedModel.reconstructionFilter = undefined;
-                    estimatedCamerasFilterButton.checked = false;
-                    nonEstimatedCamerasFilterButton.checked = false;
-                    intrinsicsFilterButton.checked = false;
-                } else {
-                    if (estimatedCamerasFilterButton.checked === false && nonEstimatedCamerasFilterButton.checked === false && intrinsicsFilterButton.checked === false)
-                        inputImagesFilterButton.checked = true
-                }
-            }
-        }
-        // Estimated cameras count
-        MaterialToolLabelButton {
-            id : estimatedCamerasFilterButton
-            Layout.minimumWidth: childrenRect.width
-            ToolTip.text: label + " Estimated Cameras"
-            iconText: MaterialIcons.videocam
-            label: _currentScene && _currentScene.nbCameras ? _currentScene.nbCameras.toString() : "-"
-            padding: 3
-
-            enabled: _currentScene ? _currentScene.cameraInit && _currentScene.nbCameras : false
-            checkable: true
-            checked: false
-
-            onCheckedChanged: {
-                if (checked) {
-                    sortedModel.reconstructionFilter = true
-                    inputImagesFilterButton.checked = false
-                    nonEstimatedCamerasFilterButton.checked = false
-                    intrinsicsFilterButton.checked = false
-                } else {
-                    if (inputImagesFilterButton.checked === false && nonEstimatedCamerasFilterButton.checked === false && intrinsicsFilterButton.checked === false)
-                        inputImagesFilterButton.checked = true
-                }
-            }
-            onEnabledChanged: {
-                if (!enabled) {
-                    if (checked)
-                        inputImagesFilterButton.checked = true
-                    checked = false
-                }
-            }
-        }
-
-        // Non estimated cameras count
-        MaterialToolLabelButton {
-            id : nonEstimatedCamerasFilterButton
-            Layout.minimumWidth: childrenRect.width
-            ToolTip.text: label + " Non Estimated Cameras"
-            iconText: MaterialIcons.videocam_off
-            label: _currentScene && _currentScene.nbCameras ? ((m.viewpoints ? m.viewpoints.count : 0) - _currentScene.nbCameras.toString()).toString() : "-"
-            padding: 3
-
-            enabled: _currentScene ? _currentScene.cameraInit && _currentScene.nbCameras : false
-            checkable: true
-            checked: false
-
-            onCheckedChanged: {
-                if (checked) {
-                    sortedModel.reconstructionFilter = false
-                    inputImagesFilterButton.checked = false
-                    estimatedCamerasFilterButton.checked = false
-                    intrinsicsFilterButton.checked = false
-                } else {
-                    if (inputImagesFilterButton.checked === false && estimatedCamerasFilterButton.checked === false && intrinsicsFilterButton.checked === false)
-                        inputImagesFilterButton.checked = true
-                }
-            }
-            onEnabledChanged: {
-                if (!enabled) {
-                    if (checked)
-                        inputImagesFilterButton.checked = true
-                    checked = false
-                }
-            }
-        }
-
-        MaterialToolLabelButton {
-            id : intrinsicsFilterButton
-            Layout.minimumWidth: childrenRect.width
-            ToolTip.text: label + " Number of intrinsics"
-            iconText: MaterialIcons.camera
-            label: _currentScene ? (m.intrinsics ? m.intrinsics.count : 0) : "0"
-            padding: 3
-
-            enabled: m.intrinsics ? m.intrinsics.count > 0 : false
-            checkable: true
-            checked: false
-
-            onCheckedChanged: {
-                if (checked) {
-                    inputImagesFilterButton.checked = false
-                    estimatedCamerasFilterButton.checked = false
-                    nonEstimatedCamerasFilterButton.checked = false
-                } else {
-                    if (inputImagesFilterButton.checked === false && estimatedCamerasFilterButton.checked === false && nonEstimatedCamerasFilterButton.checked === false)
-                        inputImagesFilterButton.checked = true
-                }
-            }
-            onEnabledChanged: {
-                if (!enabled) {
-                    if (checked)
-                        inputImagesFilterButton.checked = true
-                    checked = false
-                }
+        Label {
+            text: {
+                if (!root.recordModel || root.browserState !== "ready")
+                    return ""
+                var count = root.recordModel.count
+                return count + (count === 1 ? " record" : " records") + (root.selectedRows.length > 1 ? " (" + root.selectedRows.length + " selected)" : "")
             }
         }
 
@@ -807,99 +480,10 @@ Panel {
             Layout.fillWidth: true
         }
 
-        MaterialToolLabelButton {
-            id: displayHDR
-            Layout.minimumWidth: childrenRect.width
-            property var activeNode: _currentScene ? _currentScene.activeNodes.get("LdrToHdrMerge").node : null
-            ToolTip.text: "Visualize HDR images: " + (activeNode ? activeNode.label : "No Node")
-            iconText: MaterialIcons.filter
-            label: activeNode ? activeNode.attribute("nbBrackets").value : ""
-            visible: activeNode
-            enabled: activeNode && activeNode.isComputed && (m.viewpoints ? m.viewpoints.count > 0 : false)
-            property string nodeID: activeNode ? (activeNode.label + activeNode.isComputed) : ""
-            onNodeIDChanged: {
-                if (checked) {
-                    open()
-                }
-            }
-            onEnabledChanged: {
-                // Reset the toggle to avoid getting stuck with the HDR node checked but disabled
-                if (checked) {
-                    checked = false
-                    close()
-                }
-            }
-            checkable: true
-            checked: false
-            onClicked: {
-                if (checked) {
-                    open()
-                } else {
-                    close()
-                }
-            }
-            function open() {
-                if (imageProcessing.checked)
-                    imageProcessing.checked = false
-                _currentScene.setupTempCameraInit(activeNode, "outSfMData")
-            }
-            function close() {
-                _currentScene.clearTempCameraInit()
-            }
-        }
-
-        MaterialToolButton {
-            id: imageProcessing
-            Layout.minimumWidth: childrenRect.width
-
-            property var activeNode: _currentScene ? _currentScene.activeNodes.get("ImageProcessing").node : null
-            font.pointSize: 15
-            padding: 0
-            ToolTip.text: "Preprocessed Images: " + (activeNode ? activeNode.label : "No Node")
-            text: MaterialIcons.wallpaper
-            visible: activeNode && activeNode.attribute("outSfMData").value
-            enabled: activeNode && activeNode.isComputed
-            property string nodeID: activeNode ? (activeNode.label + activeNode.isComputed) : ""
-            onNodeIDChanged: {
-                if (checked) {
-                    open()
-                }
-            }
-            onEnabledChanged: {
-                // Reset the toggle to avoid getting stuck with the HDR node checked but disabled
-                if (checked) {
-                    checked = false
-                    close()
-                }
-            }
-            checkable: true
-            checked: false
-            onClicked: {
-                if (checked) {
-                    open()
-                } else {
-                    close()
-                }
-            }
-            function open() {
-                if (displayHDR.checked)
-                    displayHDR.checked = false
-                _currentScene.setupTempCameraInit(activeNode, "outSfMData")
-            }
-            function close() {
-                _currentScene.clearTempCameraInit()
-            }
-        }
-
-        Item {
-            Layout.fillHeight: true
-            width: 1
-        }
-
         // Thumbnail size icon and slider
         MaterialToolButton {
             Layout.minimumWidth: childrenRect.width
-
+            enabled: root.layoutMode !== DataBrowser.LayoutModes.Table
             text: MaterialIcons.photo_size_select_large
             ToolTip.text: "Thumbnails Scale"
             padding: 0
@@ -909,10 +493,47 @@ Panel {
         }
         Slider {
             id: thumbnailSizeSlider
+            enabled: root.layoutMode !== DataBrowser.LayoutModes.Table
             from: 70
             value: defaultCellSize
             to: 250
             implicitWidth: 70
+        }
+    }
+
+    // Context menu of a record, shared by the views so that it does not depend on their delegates
+    Menu {
+        id: recordMenu
+        property string imagePath: ""
+
+        MenuItem {
+            text: "Open Containing Folder"
+            visible: recordMenu.imagePath !== ""
+            height: visible ? implicitHeight : 0
+            onTriggered: Qt.openUrlExternally(Filepath.stringToUrl(Filepath.dirname(recordMenu.imagePath)))
+        }
+        MenuItem {
+            text: "Copy Path"
+            visible: recordMenu.imagePath !== ""
+            height: visible ? implicitHeight : 0
+            onTriggered: Clipboard.setText(recordMenu.imagePath)
+        }
+        MenuSeparator {
+            visible: recordMenu.imagePath !== "" && root.editable
+            height: visible ? implicitHeight : 0
+        }
+        MenuItem {
+            text: "Remove Selected (" + root.selectedRows.length + ")"
+            visible: root.editable
+            height: visible ? implicitHeight : 0
+            enabled: root.selectedRows.length > 0
+            onTriggered: root.removeSelected()
+        }
+        MenuItem {
+            text: "Remove All"
+            visible: root.editable
+            height: visible ? implicitHeight : 0
+            onTriggered: root.removeAll()
         }
     }
 

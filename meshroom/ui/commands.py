@@ -14,6 +14,7 @@ from meshroom.core.graph import Graph, GraphModification
 from meshroom.core.node import Position, CompatibilityIssue
 from meshroom.core.nodeFactory import nodeFactory
 from meshroom.core.mtyping import PathLike
+from meshroom.ui import viewpoints as viewpointsAccessor
 
 
 class UndoCommand(QUndoCommand):
@@ -789,7 +790,7 @@ class RemoveSelectedImagesCommand(GraphCommand):
         self.oldIntrinsics = cameraInitNode.attribute("intrinsics").getSerializedValue()
 
         # Build a set of viewIds to remove based on the provided images list and then the new viewpoints list
-        removeViewIds = {image.viewId.value for image in imagesToRemove}
+        removeViewIds = {viewpointsAccessor.field(image, "viewId") for image in imagesToRemove}
         self.newViewpoints = [vp for vp in self.oldViewpoints if vp.get("viewId") not in removeViewIds]
 
         # Compute set of intrinsicIds that are still referenced by the remaining viewpoints and then

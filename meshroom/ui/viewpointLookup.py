@@ -1,21 +1,35 @@
 import operator
 
+from meshroom.ui import viewpoints as viewpointsAccessor
+
 
 class _Entry:
-    """ Lookup table of a single viewpoints list, valid as long as the list content and the viewIds are unchanged. """
+    """
+    Lookup table of a single viewpoints list, valid as long as the list content and the viewIds are unchanged.
+
+    For a ListAttribute of GroupAttributes, the table snapshots the viewpoints objects and listens to their viewIds.
+    For a DataList, the rows are plain dicts that are replaced (never edited in place) on change:
+    the table is valid as long as the model's revision is unchanged.
+    """
 
     def __init__(self, viewpoints, onViewIdChanged):
         self.viewpoints = viewpoints
         self._onViewIdChanged = onViewIdChanged
+        self._isDataList = viewpointsAccessor.isDataList(viewpoints)
         self._snapshot = []
+        self._revision = None
         self._table = None
 
     def matches(self, viewpoints):
-        """ Return True if 'viewpoints' still holds the same viewpoints objects, in the same order, as the table. """
+        """ Return True if 'viewpoints' still holds the same viewpoints, in the same order, as the table. """
+        if self._isDataList:
+            # The revision is read at lookup time: it is bumped after the model's change signals
+            return self._revision == viewpoints.revision
         return len(viewpoints) == len(self._snapshot) and all(map(operator.is_, viewpoints, self._snapshot))
 
     def invalidate(self):
         """ Drop the table and stop listening to the viewIds. """
+        self._revision = None
         for vp in self._snapshot:
             try:
                 vp.viewId.valueChanged.disconnect(self._onViewIdChanged)
@@ -37,8 +51,13 @@ class _Entry:
 
     def _build(self):
         self.invalidate()
-        self._snapshot = list(self.viewpoints)
         self._table = {}
+        if self._isDataList:
+            self._revision = self.viewpoints.revision
+            for vp in self.viewpoints:
+                self._table.setdefault(str(vp["viewId"]), vp)
+            return
+        self._snapshot = list(self.viewpoints)
         for vp in self._snapshot:
             vp.viewId.valueChanged.connect(self._onViewIdChanged)
             # Keep the first match, like a linear search
@@ -47,13 +66,15 @@ class _Entry:
 
 class ViewpointLookup:
     """
-    Cached search of a viewpoint by viewId in viewpoints lists (e.g. CameraInit.viewpoints.value).
+    Cached search of a viewpoint by viewId in viewpoints lists (e.g. CameraInit.viewpoints.value),
+    a list of GroupAttributes (ListAttribute) or of plain dicts (DataList).
     The viewId values are assumed to be ints and not linked to other attributes.
 
     'get' always returns the first viewpoint whose viewId matches, like a linear search:
       - a list is checked against a snapshot of its items on each call, so adding, removing or
         reordering viewpoints is detected whatever the order in which signals are delivered;
-      - editing a viewId drops the table and calls 'onInvalidated'.
+      - editing a viewId drops the table and calls 'onInvalidated' (ListAttribute only: a DataList row
+        is replaced, which bumps the model's revision and so is detected on the next call).
     """
 
     # Number of viewpoints lists kept in cache (e.g. a CameraInit and a temporary CameraInit)

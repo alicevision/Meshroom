@@ -32,14 +32,24 @@ def getFileElements(inputFilePath: str):
 
 
 def getViewElements(vp):
+    """
+    Return the replacement elements of a viewpoint (file elements of its path, plus its view, intrinsic and pose ids).
 
-    vpPath = vp.childAttribute("path").value
+    Args:
+        vp (dict|GroupAttribute): the viewpoint, as a plain dict (DataList) or as a GroupAttribute (ListAttribute).
+    """
+    if isinstance(vp, dict):
+        def field(name):
+            return vp[name]
+    else:
+        def field(name):
+            return vp.childAttribute(name).value
 
-    viewElements = getFileElements(vpPath)
+    viewElements = getFileElements(field("path"))
 
-    viewElements["<VIEW_ID>"] = str(vp.childAttribute("viewId").value)
-    viewElements["<INTRINSIC_ID>"] = str(vp.childAttribute("intrinsicId").value)
-    viewElements["<POSE_ID>"] = str(vp.childAttribute("poseId").value)
+    viewElements["<VIEW_ID>"] = str(field("viewId"))
+    viewElements["<INTRINSIC_ID>"] = str(field("intrinsicId"))
+    viewElements["<POSE_ID>"] = str(field("poseId"))
 
     return viewElements
 

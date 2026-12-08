@@ -108,7 +108,8 @@ class FilepathHelper(QObject):
         """ Returns the file size in MB. """
         return QFileInfo(self.asStr(path)).size() / (1024*1024)
 
-    @Slot(str, QObject, result=str)
+    # vp is a "QVariant": a GroupAttribute (ListAttribute of viewpoints) or a dict (DataList of viewpoints)
+    @Slot(str, "QVariant", result=str)
     def resolve(self, path, vp):
         # Resolve dynamic path that depends on viewpoint
         from meshroom.core import fileUtils

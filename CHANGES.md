@@ -3,6 +3,16 @@
 For algorithmic changes related to the photogrammetric pipeline, 
 please refer to [AliceVision changelog](https://github.com/alicevision/AliceVision/blob/develop/CHANGES.md).
 
+## Meshroom (unreleased)
+
+### Features
+
+- [core] New `desc.DataList` attribute type: a list of plain dicts (one value per item description) held in a single list model, without one QObject per element. Same values, serialization and UID as a `ListAttribute` of `GroupAttribute`s with the same items.
+
+### API changes
+
+- [ui] Viewpoints (e.g. `CameraInit.viewpoints`) may now be a `DataList`, whose elements are plain dicts instead of `GroupAttribute`s: plugins should read their fields with `meshroom.ui.viewpoints.field(viewpoint, "path")` (both forms) or `viewpoint["path"]`, instead of `viewpoint.path.value`. In QML, use `Scene.viewpointField(viewpoint, "path")`; `ViewpointWrapper.attribute` is `null` for a `DataList`, use `ViewpointWrapper.viewpointData` instead.
+
 ## Meshroom 2025.1.0 (2025/08/18)
 
 Meshroom has now become a node-based visual programming toolbox for creating, managing, and executing complex data processing pipelines, with a new plugin architecture.

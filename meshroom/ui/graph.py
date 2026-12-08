@@ -38,6 +38,7 @@ from meshroom.core.submitter import jobManager
 from meshroom.core.node import NodeChunk, Node, Status, ExecMode, CompatibilityNode, BackdropNode, Position
 from meshroom.core import submitters, MrNodeType
 from meshroom.ui import commands
+from meshroom.ui import viewpoints as viewpointsAccessor
 from meshroom.ui.templateInfo import updatedTemplateInfo
 from meshroom.ui.utils import makeProperty
 
@@ -1583,30 +1584,40 @@ class UIGraph(QObject):
             return
         self.push(commands.MoveAnySetAttributeCommand(self._graph, attribute, offset))
 
-    @Slot(Attribute)
+    @Slot("QVariant")
     def removeImage(self, image):
+        """
+        Remove the viewpoint 'image' from the current CameraInit, with its intrinsic if no other viewpoint uses it.
+
+        Args:
+            image (GroupAttribute|dict): the viewpoint, from a ListAttribute or a DataList of viewpoints.
+        """
         if image is None:
             return
+        viewpointsAttribute = self.cameraInit.attribute("viewpoints")
+        viewId = viewpointsAccessor.field(image, "viewId")
+        intrinsicId = viewpointsAccessor.field(image, "intrinsicId")
         with self.groupedGraphModification("Remove Image"):
             # Look if the viewpoint's intrinsic is used by another viewpoint
             # If not, remove it
-            intrinsicId = image.intrinsicId.value
-
-            intrinsicUsed = False
-            for intrinsic in self.cameraInit.attribute("viewpoints").getSerializedValue():
-                if image.getSerializedValue() != intrinsic and intrinsic['intrinsicId'] == intrinsicId:
-                    intrinsicUsed = True
-                    break
+            intrinsicUsed = any(viewpointsAccessor.field(vp, "intrinsicId") == intrinsicId
+                                and viewpointsAccessor.field(vp, "viewId") != viewId
+                                for vp in viewpointsAttribute.value)
 
             if not intrinsicUsed:
                 # Find the intrinsic and remove it
                 for intrinsic in self.cameraInit.attribute("intrinsics"):
-                    if intrinsic.getSerializedValue()["intrinsicId"] == intrinsicId:
+                    if intrinsic.childAttribute("intrinsicId").value == intrinsicId:
                         self.removeAttribute(intrinsic)
                         break
 
-            # After every check we finally remove the attribute
-            self.removeAttribute(image)
+            # After every check we finally remove the viewpoint
+            if isinstance(image, dict):
+                index = next((i for i, vp in enumerate(viewpointsAttribute.value) if vp["viewId"] == viewId), None)
+                if index is not None:
+                    self.removeDataListElement(viewpointsAttribute, index)
+            else:
+                self.removeAttribute(image)
         self.imageListChanged.emit()
 
     @Slot(list)

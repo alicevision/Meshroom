@@ -23,6 +23,7 @@ from meshroom.core.evaluation import MathEvaluator
 from meshroom.core.plugins.base import NodeDescProviderStatus
 
 from meshroom.ui import commands
+from meshroom.ui import viewpoints as viewpointsAccessor
 from meshroom.ui.graph import UIGraph
 from meshroom.ui.utils import makeProperty
 from meshroom.ui.viewpointLookup import ViewpointLookup
@@ -56,16 +57,17 @@ class ViewpointWrapper(QObject):
     principalPointCorrectedChanged = Signal()
     uvCenterOffsetChanged = Signal()
 
-    def __init__(self, viewpointAttribute, scene):
+    def __init__(self, viewpoint, scene):
         """
         Viewpoint constructor
 
         Args:
-            viewpointAttribute (GroupAttribute): viewpoint attribute
+            viewpoint (GroupAttribute|dict): the viewpoint, a GroupAttribute (ListAttribute of viewpoints)
+                                             or a plain dict (DataList of viewpoints)
             scene (Scene): owner scene of this Viewpoint
         """
         super().__init__(parent=scene)
-        self._viewpoint = viewpointAttribute
+        self._viewpoint = viewpoint
         self._scene = scene
 
         # CameraInit
@@ -106,11 +108,13 @@ class ViewpointWrapper(QObject):
             self._metadata = {}
         else:
             self._initialIntrinsics = self._scene.getIntrinsic(self._viewpoint)
+            metadata = None
             try:
+                metadata = viewpointsAccessor.field(self._viewpoint, "metadata")
                 # When the viewpoint attribute has already been deleted, metadata.value becomes a PySide property (whereas a string is expected)
-                self._metadata = json.loads(self._viewpoint.metadata.value) if isinstance(self._viewpoint.metadata.value, str) and self._viewpoint.metadata.value else None
+                self._metadata = json.loads(metadata) if isinstance(metadata, str) and metadata else None
             except Exception as exc:
-                logging.warning(f"Failed to parse Viewpoint metadata: '{exc}', '{str(self._viewpoint.metadata.value)}'")
+                logging.warning(f"Failed to parse Viewpoint metadata: '{exc}', '{str(metadata)}'")
                 self._metadata = {}
             if not self._metadata:
                 self._metadata = {}
@@ -152,8 +156,10 @@ class ViewpointWrapper(QObject):
         self.undistortedImageParamsChanged.emit()
         self.principalPointCorrectedChanged.emit()
 
-    # Get the underlying Viewpoint attribute wrapped by this Viewpoint.
-    attribute = Property(QObject, lambda self: self._viewpoint, constant=True)
+    # Get the underlying Viewpoint attribute wrapped by this Viewpoint (None for a DataList of viewpoints).
+    attribute = Property(QObject, lambda self: None if isinstance(self._viewpoint, dict) else self._viewpoint, constant=True)
+    # Get the wrapped viewpoint in either form (GroupAttribute or dict): read its fields with Scene.viewpointField.
+    viewpointData = Property("QVariant", lambda self: self._viewpoint, constant=True)
 
     @Property(type="QVariant", notify=initialParamsChanged)
     def initialIntrinsics(self):
@@ -384,6 +390,10 @@ class Scene(UIGraph):
         self._pickedViewId = "-1"
         self._viewpointLookup = ViewpointLookup(onInvalidated=self._onViewpointLookupInvalidated)
         self._viewpointLookupRevision = 0
+        # Viewpoints attribute listened to keep the selected viewpoint up to date
+        self._trackedViewpoints = None
+        self.cameraInitChanged.connect(self._trackViewpoints)
+        self.tempCameraInitChanged.connect(self._trackViewpoints)
 
         self._currentViewPath = ""
 
@@ -615,7 +625,7 @@ class Scene(UIGraph):
         self.cameraInit = camInit
         # Update the active viewpoint accordingly
         if self.viewpoints:
-            self.setSelectedViewId(self.viewpoints[0].viewId.value)
+            self.setSelectedViewId(viewpointsAccessor.field(self.viewpoints[0], "viewId"))
 
     def setCameraInitNode(self, node):
         if self._cameraInit == node:
@@ -702,11 +712,11 @@ class Scene(UIGraph):
     @Slot(result="QVariantList")
     def allImagePaths(self):
         """ Get all image paths in the scene. """
-        return [vp.path.value for node in self._cameraInits for vp in node.viewpoints.value]
+        return [viewpointsAccessor.field(vp, "path") for node in self._cameraInits for vp in node.viewpoints.value]
 
     def allViewIds(self):
         """ Get all view Ids involved in the scene. """
-        return [vp.viewId.value for node in self._cameraInits for vp in node.viewpoints.value]
+        return [viewpointsAccessor.field(vp, "viewId") for node in self._cameraInits for vp in node.viewpoints.value]
 
     @Slot("QVariantMap", result=bool)
     @Slot("QVariantMap", Node, result=bool)
@@ -949,12 +959,16 @@ class Scene(UIGraph):
         #   * create an uninitialized node
         #   * wait for the result before actually creating new nodes in the graph (see onIntrinsicsAvailable)
         inputs = cameraInit.toDict()["inputs"] if cameraInit else {}
+        if rebuild and isinstance(inputs.get("viewpoints"), list):
+            # if rebuilding all intrinsics, for each Viewpoint (serialized as a dict in both the ListAttribute
+            # and the DataList forms), reset to their default values by omitting them:
+            #  - the intrinsic assignation
+            #  - and the metadata (to clear any previous 'SensorWidth' entries)
+            resetFields = ("intrinsicId", "metadata")
+            inputs["viewpoints"] = [{key: value for key, value in vp.items() if key not in resetFields}
+                                    for vp in inputs["viewpoints"]]
         cameraInitCopy = Node("CameraInit", **inputs)
         if rebuild:
-            # if rebuilding all intrinsics, for each Viewpoint:
-            for vp in cameraInitCopy.viewpoints.value:
-                vp.intrinsicId.resetToDefaultValue()  # reset intrinsic assignation
-                vp.metadata.resetToDefaultValue()  # and metadata (to clear any previous 'SensorWidth' entries)
             # reset existing intrinsics list
             cameraInitCopy.intrinsics.resetToDefaultValue()
 
@@ -1129,48 +1143,65 @@ class Scene(UIGraph):
             self._sfm.destroyed.disconnect(self._unsetSfm)
         self._setSfm(node)
 
-    @Slot(QObject, result=bool)
+    # The viewpoint arguments of the slots below are "QVariant": QML can pass a GroupAttribute (received as a QObject)
+    # or a JS object / DataList element (received as a dict).
+    @Slot("QVariant", str, result="QVariant")
+    def viewpointField(self, viewpoint, name):
+        """
+        Return the value of the field 'name' of 'viewpoint', whatever the viewpoints form.
+
+        Args:
+            viewpoint (GroupAttribute|dict): the viewpoint, from a ListAttribute or a DataList of viewpoints.
+            name (str): the name of the field (e.g. "viewId", "path").
+        Returns:
+            the value of the field, None if 'viewpoint' is None.
+        """
+        if not viewpoint:
+            return None
+        return viewpointsAccessor.field(viewpoint, name)
+
+    @Slot("QVariant", result=bool)
     def isInViews(self, viewpoint):
         if not viewpoint:
             return False
         # keys are strings (faster lookup)
-        return str(viewpoint.viewId.value) in self._views
+        return str(viewpointsAccessor.field(viewpoint, "viewId")) in self._views
 
-    @Slot(QObject, result=bool)
+    @Slot("QVariant", result=bool)
     def isReconstructed(self, viewpoint):
         if not viewpoint:
             return False
         # fetch up-to-date poseId from sfm result (in case of rigs, poseId might have changed)
         if not self._views:
             return False
-        view = self._views.get(str(viewpoint.poseId.value), None)  # keys are strings (faster lookup)
+        view = self._views.get(str(viewpointsAccessor.field(viewpoint, "poseId")), None)  # keys are strings (faster lookup)
         return view.get('poseId', -1) in self._poses if view else False
 
-    @Slot(QObject, result=bool)
+    @Slot("QVariant", result=bool)
     def hasValidIntrinsic(self, viewpoint):
         # keys are strings (faster lookup)
         allIntrinsicIds = [i.intrinsicId.value for i in self._cameraInit.intrinsics.value]
-        return viewpoint.intrinsicId.value in allIntrinsicIds
+        return viewpointsAccessor.field(viewpoint, "intrinsicId") in allIntrinsicIds
 
-    @Slot(QObject, result=QObject)
+    @Slot("QVariant", result=QObject)
     def getIntrinsic(self, viewpoint):
         """
         Get the intrinsic attribute associated to 'viewpoint' based on its intrinsicId.
 
         Args:
-            viewpoint (Attribute): the Viewpoint to consider.
+            viewpoint (GroupAttribute|dict): the Viewpoint to consider.
         Returns:
             Attribute: the Viewpoint's corresponding intrinsic or None if not found.
         """
         if not viewpoint:
             return None
-        return next((i for i in self._cameraInit.intrinsics.value if i.intrinsicId.value == viewpoint.intrinsicId.value)
-                    , None)
+        intrinsicId = viewpointsAccessor.field(viewpoint, "intrinsicId")
+        return next((i for i in self._cameraInit.intrinsics.value if i.intrinsicId.value == intrinsicId), None)
 
-    @Slot(QObject, result=bool)
+    @Slot("QVariant", result=bool)
     def hasMetadata(self, viewpoint):
         # Should be greater than 2 to avoid the particular case of ""
-        return len(viewpoint.metadata.value) > 2
+        return len(viewpointsAccessor.field(viewpoint, "metadata")) > 2
 
     def setSelectedViewId(self, viewId):
         viewId = str(viewId)
@@ -1184,12 +1215,41 @@ class Scene(UIGraph):
         self._setSelectedViewpoint(vp)
         self.selectedViewIdChanged.emit()
 
-    def _setSelectedViewpoint(self, viewpointAttribute):
+    def _setSelectedViewpoint(self, viewpoint):
         if self._selectedViewpoint:
             # Scene has ownership of Viewpoint object - destroy it when not needed anymore
             self._selectedViewpoint.deleteLater()
-        self._selectedViewpoint = ViewpointWrapper(viewpointAttribute, self) if viewpointAttribute else None
+        self._selectedViewpoint = ViewpointWrapper(viewpoint, self) if viewpoint else None
         self.selectedViewpointChanged.emit()
+
+    def _trackViewpoints(self):
+        """ Listen to the changes of the current viewpoints attribute, to keep the selected viewpoint up to date. """
+        node = self._tempCameraInit or self._cameraInit
+        attribute = node.viewpoints if node else None
+        if attribute is self._trackedViewpoints:
+            return
+        if self._trackedViewpoints is not None:
+            try:
+                self._trackedViewpoints.valueChanged.disconnect(self._onViewpointsChanged)
+            except (RuntimeError, TypeError):
+                # The attribute has already been destroyed
+                pass
+        self._trackedViewpoints = attribute
+        if attribute is not None:
+            attribute.valueChanged.connect(self._onViewpointsChanged)
+
+    def _onViewpointsChanged(self):
+        """
+        Look for the selected viewpoint again when the viewpoints change: it may have been removed, replaced
+        (a DataList element is replaced when edited, and every element is replaced when the whole list is set),
+        or restored by an undo.
+        """
+        if self._selectedViewId == "-1":
+            return
+        vp = self._viewpointLookup.get(self.viewpoints, self._selectedViewId) if self.viewpoints else None
+        current = self._selectedViewpoint._viewpoint if self._selectedViewpoint else None
+        if vp is not current:
+            self._setSelectedViewpoint(vp)
 
     def setPickedViewId(self, viewId):
         viewId = str(viewId)
@@ -1229,7 +1289,7 @@ class Scene(UIGraph):
             return 0
         return len([v for v in viewpoints if self.isReconstructed(v)])
 
-    @Slot(QObject, result="QVariant")
+    @Slot("QVariant", result="QVariant")
     def getSolvedIntrinsics(self, viewpoint):
         """ Return viewpoint's solved intrinsics if it has been reconstructed, None otherwise.
 
@@ -1238,7 +1298,7 @@ class Scene(UIGraph):
         """
         if not viewpoint:
             return None
-        return self._solvedIntrinsics.get(str(viewpoint.intrinsicId.value), None)
+        return self._solvedIntrinsics.get(str(viewpointsAccessor.field(viewpoint, "intrinsicId")), None)
 
     def getPoseRT(self, viewpoint):
         """ Get the camera pose as rotation and translation of the given viewpoint.
@@ -1250,7 +1310,7 @@ class Scene(UIGraph):
         """
         if not viewpoint:
             return None, None
-        view = self._views.get(str(viewpoint.viewId.value), None)
+        view = self._views.get(str(viewpointsAccessor.field(viewpoint, "viewId")), None)
         if not view:
             return None, None
         pose = self._poses.get(view.get('poseId', -1), None)

@@ -486,6 +486,130 @@ class GroupAttribute(Attribute):
     brackets = Property(str, lambda self: self._brackets, constant=True)
 
 
+class DataList(Attribute):
+    """ A list of plain-data elements: each element is a dict holding one value per item description.
+
+    Unlike a ListAttribute of GroupAttributes, the elements are not Attribute instances (see DataListAttribute),
+    which makes it suitable for lists with a very large number of elements.
+    The items are restricted to simple, non-keyable, statically enabled parameters.
+    """
+
+    def __init__(self, items, name, label=None, description=None, commandLineGroup="", advanced=False, semantic="",
+                 enabled=True, visible=True, exposed=False, value=None, validators=None):
+        """
+        :param items: the descriptions of the values held by each element
+        :param value: default value. Use None to declare a dynamic output DataList
+                      whose content is set during processChunk.
+        """
+        self._items = items
+        super(DataList, self).__init__(name=name, label=label, description=description, value=value,
+                                       invalidate=True, commandLineGroup=commandLineGroup, advanced=advanced,
+                                       semantic=semantic, enabled=enabled, visible=visible, exposed=exposed,
+                                       validators=validators)
+
+        # Validate after the base initialization, so that a rejected description is cleanly destroyed
+        if commandLineGroup:
+            raise ValueError(f"DataList '{name}' cannot be part of a command line group (got '{commandLineGroup}').")
+        allowedTypes = (IntParam, FloatParam, BoolParam, StringParam, File, ChoiceParam)
+        for item in items:
+            if isinstance(item, (GroupAttribute, ListAttribute, DataList)):
+                raise ValueError(f"DataList '{name}': the item '{item.name}' cannot be a group or a list.")
+            if not isinstance(item, allowedTypes):
+                raise ValueError(f"DataList '{name}': the item '{item.name}' has an unsupported type "
+                                 f"'{item.__class__.__name__}'.")
+            if item.keyable:
+                raise ValueError(f"DataList '{name}': the item '{item.name}' cannot be keyable.")
+            if callable(item._enabled):
+                raise ValueError(f"DataList '{name}': the item '{item.name}' cannot have a callable 'enabled'.")
+
+    def getInstanceType(self):
+        # Import within the method to prevent cyclic dependencies
+        from meshroom.core.dataListAttribute import DataListAttribute
+        return DataListAttribute
+
+    def validateValue(self, value):
+        """ Ensure value is a list/tuple of dicts, and convert it from a string if needed. """
+        if value is None:
+            return value
+        if JSValue is not None and isinstance(value, JSValue):
+            raise ValueError("DataList.validateValue: cannot recognize QJSValue. "
+                             "Please, use JSON.stringify(value) in QML.")
+        if isinstance(value, str):
+            # Alternative solution to set values from QML is to convert values to JSON string
+            value = ast.literal_eval(value)
+
+        if not isinstance(value, (list, tuple)):
+            raise ValueError(f"DataList only supports list/tuple input values "
+                             f"(param: {self.name}, value: {value}, type: {type(value)})")
+        for element in value:
+            if not isinstance(element, dict):
+                raise ValueError(f"DataList elements must be dicts "
+                                 f"(param: {self.name}, element: {element}, type: {type(element)})")
+        return list(value)
+
+    def checkValueTypes(self):
+        """ Check the default value's and range's (if available) type of every item.
+
+        Returns the names of the invalid items (prefixed by the name of the list) and the error, or an empty
+        string and ValueTypeErrors.NONE if all are valid.
+        """
+        invalidParams = []
+        error = ValueTypeErrors.NONE
+        for item in self._items:
+            itemName, itemError = item.checkValueTypes()
+            if itemName:
+                invalidParams.append(itemName)
+                error = itemError
+        if invalidParams:
+            return self.name + ":" + str(", " + self.name + ":").join(invalidParams), error
+        return "", ValueTypeErrors.NONE
+
+    def matchDescription(self, value, strict=True):
+        """ Check that 'value' is a list of dicts whose keys and values match the items description. """
+        if not super(DataList, self).matchDescription(value, strict):
+            return False
+        itemMap = {item.name: item for item in self._items}
+        for element in value or []:
+            for k, v in element.items():
+                if k not in itemMap or not itemMap[k].matchDescription(v, strict):
+                    return False
+        return True
+
+    def clone(self):
+        return self.__class__(items=[item.clone() for item in self._items],
+                              name=self.name,
+                              label=self.label,
+                              description=self.description,
+                              commandLineGroup=self.commandLineGroup,
+                              advanced=self.advanced,
+                              semantic=self.semantic,
+                              enabled=self.enabled,
+                              visible=self.visible,
+                              exposed=self.exposed,
+                              value=self.value,
+                              validators=self.validators)
+
+    # Override
+    def asDict(self):
+        serializedData = super().asDict()
+        # A data list is never keyable and always invalidates: only its items are serialized in addition
+        for key in ("keyable", "keyType", "invalidate"):
+            serializedData.pop(key)
+        serializedData['items'] = [item.asDict() for item in self._items]
+        return serializedData
+
+    # Override
+    def shortDesc(self) -> dict:
+        return {
+            "type": self.__class__.__name__,
+            "name": self.name,
+            "items": {item.name: item.shortDesc() for item in self._items}
+        }
+
+    items = Property(Variant, lambda self: self._items, constant=True)
+    invalidate = Property(Variant, lambda self: True, constant=True)
+
+
 class Param(Attribute):
     """
     """

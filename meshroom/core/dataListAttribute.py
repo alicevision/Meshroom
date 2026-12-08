@@ -88,7 +88,7 @@ class DataListAttribute(Attribute):
     # Override
     def _initValue(self):
         # Pending value of a dynamic output, set from any thread and swapped into the model on the main thread
-        self._dynamicValueLock = threading.Lock()
+        self._dynamicValueLock = threading.RLock()
         self._dynamicValue = DataListAttribute._NO_PENDING_VALUE
         self._value = DataListModel([item.name for item in self._desc.items], parent=self)
 
@@ -100,6 +100,8 @@ class DataListAttribute(Attribute):
             rows = None if value is None else self._validateRows(value)
             with self._dynamicValueLock:
                 self._dynamicValue = rows  # None is a pending reset
+            # Queued by Qt to the main-thread receivers, which read the value and so trigger _resolveValue
+            self.valueChanged.emit()
             return
         if value is None:
             self.resetToDefaultValue()
@@ -118,7 +120,6 @@ class DataListAttribute(Attribute):
     def _populateFromDynamicValue(self, value):
         """ Store the value loaded from the values file as pending, and notify (as ListAttribute does). """
         self._setValue(value)
-        self.valueChanged.emit()
 
     # Override
     def _resolveValue(self):
@@ -127,10 +128,15 @@ class DataListAttribute(Attribute):
             return
         if threading.current_thread() is not threading.main_thread():
             return
+        # The swap is done under the lock so that getPrimitiveValue (worker thread) never reads the old model
+        # once the pending value is gone. The lock is reentrant and the pending value is cleared before the
+        # reset, so that a slot reading the value during the reset does not resolve again.
         with self._dynamicValueLock:
             pendingValue = self._dynamicValue
+            if pendingValue is DataListAttribute._NO_PENDING_VALUE:
+                return
             self._dynamicValue = DataListAttribute._NO_PENDING_VALUE
-        self._value.reset(pendingValue or [])
+            self._value.reset(pendingValue or [])
         self.valueChanged.emit()
 
     # Override
@@ -152,8 +158,11 @@ class DataListAttribute(Attribute):
         """
         with self._dynamicValueLock:
             pending = self._dynamicValue
-        if pending is not DataListAttribute._NO_PENDING_VALUE:
-            return [dict(row) for row in pending or []]
+            if pending is not DataListAttribute._NO_PENDING_VALUE:
+                return [dict(row) for row in pending or []]
+            return self._primitiveFromModel(exportDefault)
+
+    def _primitiveFromModel(self, exportDefault):
         if exportDefault:
             return [dict(row) for row in self._value]
         defaults = {item.name: self._itemDefaultValue(item) for item in self._desc.items}

@@ -288,6 +288,14 @@ def test_outputSetFromWorkerThread():
         thread = threading.Thread(target=lambda: setattr(node.rows, "value", [{"a": 1, "b": "x"}, {"a": 2}]))
         thread.start()
         thread.join()
+        # The model is not touched by the worker: the rows are pending until the main thread reads the value
+        assert len(node.rows._value) == 0
+        assert node.rows.getPrimitiveValue() == EXPECTED_OUTPUT_ROWS
+        # Reading from another non-main thread does not resolve either
+        readThread = threading.Thread(target=lambda: node.rows.value)
+        readThread.start()
+        readThread.join()
+        assert len(node.rows._value) == 0
         assert node.rows.getPrimitiveValue() == EXPECTED_OUTPUT_ROWS
         assert [dict(r) for r in node.rows.value] == EXPECTED_OUTPUT_ROWS
         assert len(node.rows) == 2
@@ -310,3 +318,66 @@ def test_outputUidDerivedFromNode():
     with registeredNodeTypes([NodeWithDataListOutput]):
         node = Node("NodeWithDataListOutput")
         assert node.rows.uid() == hashValue(("rows", node._uid))
+
+
+def test_outputSetNoneIsPendingReset():
+    with registeredNodeTypes([NodeWithDataListOutput]):
+        node = Node("NodeWithDataListOutput")
+        node.rows.value = [{"a": 1}]
+        assert len(node.rows) == 1
+        node.rows.value = None
+        assert len(node.rows._value) == 1  # not resolved yet
+        assert node.rows.getPrimitiveValue() == []
+        assert len(node.rows) == 0
+
+
+def test_outputSetEmitsValueChanged():
+    with registeredNodeTypes([NodeWithDataListOutput]):
+        node = Node("NodeWithDataListOutput")
+        calls = []
+        node.rows.valueChanged.connect(lambda: calls.append(1))
+        node.rows.value = [{"a": 1}]
+        assert len(calls) == 1
+        node.rows.value = None
+        assert len(calls) == 2
+
+
+def test_outputGetPrimitiveValueDuringSwap():
+    with registeredNodeTypes([NodeWithDataListOutput]):
+        node = Node("NodeWithDataListOutput")
+        node.rows.value = [{"a": 1}]
+        node.rows.value  # resolve: the model holds the old rows
+        node.rows.value = [{"a": 2}, {"a": 3}]
+
+        inReset = threading.Event()
+        release = threading.Event()
+        model = node.rows._value
+        realReset = model.reset
+
+        def blockingReset(rows):
+            inReset.set()
+            release.wait(5)
+            realReset(rows)
+
+        model.reset = blockingReset
+        result = []
+
+        # Run the swap in a thread seen as the main thread by _resolveValue
+        import meshroom.core.dataListAttribute as module
+        swapThread = threading.Thread(target=node.rows._resolveValue)
+        mainThreadFn = threading.main_thread
+        module.threading.main_thread = lambda: swapThread
+        try:
+            swapThread.start()
+            assert inReset.wait(5)
+            reader = threading.Thread(target=lambda: result.append(node.rows.getPrimitiveValue()))
+            reader.start()
+            reader.join(0.2)
+            assert reader.is_alive()  # blocked by the swap in progress, instead of reading the old rows
+            release.set()
+            reader.join(5)
+            swapThread.join(5)
+        finally:
+            module.threading.main_thread = mainThreadFn
+            release.set()
+        assert result == [[{"a": 2, "b": "dflt"}, {"a": 3, "b": "dflt"}]]

@@ -395,11 +395,15 @@ Pane {
                     }
 
                     function getViewPath(viewId) {
-                        for (var i = 0; i < _currentScene.viewpoints.count; i++) 
+                        var viewpoints = _currentScene ? _currentScene.viewpoints : null
+                        if (!viewpoints)
+                            return undefined
+                        viewpoints.revision  // Binding dependency (DataList: edited rows)
+                        for (var i = 0; i < viewpoints.count; i++)
                         {
-                            var vp = _currentScene.viewpoints.at(i)
-                            if (vp.childAttribute("viewId").value == viewId) 
-                                return vp.childAttribute("path").value
+                            var vp = viewpoints.at(i)
+                            if (_currentScene.viewpointField(vp, "viewId") == viewId)
+                                return _currentScene.viewpointField(vp, "path")
                         }
                         return undefined
                     }

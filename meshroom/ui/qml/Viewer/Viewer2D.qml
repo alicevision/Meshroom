@@ -54,8 +54,9 @@ FocusScope {
             // Read from the scene object
             if (_currentScene) {
                 let vp = getViewpoint(_currentScene.selectedViewId)
-                if (vp) {
-                    return JSON.parse(vp.childAttribute("metadata").value)
+                let metadata = vp ? _currentScene.viewpointField(vp, "metadata") : ""
+                if (metadata) {
+                    return JSON.parse(metadata)
                 }
             }
             return {}
@@ -291,14 +292,24 @@ FocusScope {
     function getViewpoint(viewId) {
         // Get viewpoint from cameraInit with matching id
         let viewpoints = _currentScene.viewpoints
+        if (!viewpoints)
+            return undefined
         // Plain integer ids (short enough to be exact as JS numbers) compare the same in Python and with JS '==':
         // use the cached lookup of the scene
         if ((typeof viewId === "string" || typeof viewId === "number") && /^(0|-?[1-9][0-9]{0,14})$/.test(String(viewId))) {
-            // Binding dependencies: the list, its size and the viewIds
+            // Binding dependencies: the list, its size and the viewIds.
+            // A DataList model also has a revision, bumped after its changes are notified: depending on it
+            // re-evaluates the bindings once the lookup sees the new rows.
             viewpoints.count
+            viewpoints.revision
             _currentScene.viewpointLookupRevision
             let vp = _currentScene.getViewpointById(viewpoints, String(viewId))
-            return vp ? vp : undefined
+            if (!vp)
+                return undefined
+            // Binding dependency: a GroupAttribute viewpoint (ListAttribute) notifies the edits of its fields
+            // through 'value'. Undefined on a DataList element, a plain object replaced as a whole when edited.
+            vp.value
+            return vp
         }
 
         // Valid viewIds are plain integers: anything else cannot match a viewpoint
@@ -315,7 +326,7 @@ FocusScope {
         if (_currentScene && (!displayedNode || outputAttribute.name == "gallery")) {
             // Entry point for getting the image file from the gallery
             let vp = getViewpoint(_currentScene.pickedViewId)
-            let path = vp ? vp.childAttribute("path").value : ""
+            let path = vp ? _currentScene.viewpointField(vp, "path") : ""
             _currentScene.currentViewPath = path
             return Filepath.stringToUrl(path)
         }
@@ -386,14 +397,18 @@ FocusScope {
                 enableSequencePlayerAction.checked = true
             }
         } else {
+            // Read each path once, then sort the viewpoints by path
             let objs = []
-            for (let i = 0; i < _currentScene.viewpoints.count; i++) {
-                objs.push(_currentScene.viewpoints.at(i))
+            let viewpoints = _currentScene ? _currentScene.viewpoints : null
+            let count = viewpoints ? viewpoints.count : 0
+            for (let i = 0; i < count; i++) {
+                let vp = viewpoints.at(i)
+                objs.push({ "viewpoint": vp, "path": _currentScene.viewpointField(vp, "path") })
             }
-            objs.sort((a, b) => { return a.childAttribute("path").value < b.childAttribute("path").value ? -1 : 1; })
-            
+            objs.sort((a, b) => { return a.path < b.path ? -1 : 1; })
+
             for (let i = 0; i < objs.length; i++) {
-                outputFiles.push(Filepath.resolve(pathTemplate, objs[i]))
+                outputFiles.push(Filepath.resolve(pathTemplate, objs[i].viewpoint))
             }
 
             frameRange.min = 0
@@ -1252,11 +1267,12 @@ FocusScope {
                                         return result
                                     }),
                                     "viewIds": Qt.binding(function() {
-                                        if (_currentScene) {
+                                        if (_currentScene && _currentScene.viewpoints) {
+                                            let viewpoints = _currentScene.viewpoints
+                                            viewpoints.revision  // Binding dependency (DataList: viewId edits)
                                             let result = [];
-                                            for (let i = 0; i < _currentScene.viewpoints.count; i++) {
-                                                let vp = _currentScene.viewpoints.at(i)
-                                                result.push(vp.childAttribute("viewId").value)
+                                            for (let i = 0; i < viewpoints.count; i++) {
+                                                result.push(_currentScene.viewpointField(viewpoints.at(i), "viewId"))
                                             }
                                             return result
                                         }
@@ -1946,7 +1962,7 @@ FocusScope {
                     sortedViewIds: {
                         return (root.enableSequencePlayer && (root.displayedNode && root.displayedNode.hasSequenceOutput)) ?
                                     root.sequence :
-                                    (_currentScene && _currentScene.viewpoints.count > 0) ? buildOrderedSequence("<VIEW_ID>") : []
+                                    (_currentScene && _currentScene.viewpoints && _currentScene.viewpoints.count > 0) ? buildOrderedSequence("<VIEW_ID>") : []
                     }
                     viewer: floatImageViewerLoader.status === Loader.Ready ? floatImageViewerLoader.item : null
                     visible: root.enableSequencePlayer

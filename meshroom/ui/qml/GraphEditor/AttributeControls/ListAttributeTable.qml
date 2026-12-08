@@ -31,7 +31,7 @@ MTableView {
         readonly property bool isCheckBox: !!object && object.type === "BoolParam"
         // Nested containers can't be edited in a table: only summarize them (unless their value is not computed).
         // The type is checked first: the value of keyable attributes can't be read.
-        readonly property bool isContainer: !!object && ["ListAttribute", "GroupAttribute", "AnySet"].includes(object.type) &&
+        readonly property bool isContainer: !!object && ["ListAttribute", "DataList", "GroupAttribute", "AnySet"].includes(object.type) &&
                                             !object.keyable && object.value !== undefined
         implicitWidth: valueEditor.implicitWidth + 4
         implicitHeight: valueEditor.implicitHeight + 2
@@ -55,7 +55,7 @@ MTableView {
         Component {
             id: containerComponent
             Label {
-                text: cell.isContainer ? cell.object.value.count + (cell.object.type === "ListAttribute" ? " elements" : " attributes") : ""
+                text: cell.isContainer ? cell.object.value.count + (["ListAttribute", "DataList"].includes(cell.object.type) ? " elements" : " attributes") : ""
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 padding: 4

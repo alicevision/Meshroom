@@ -31,7 +31,7 @@ FloatingPane {
     property alias frameId: m.frame
     property var frameRange: { "min" : 0, "max" : 0 }
 
-    property int nbViewpoints: _currentScene ? _currentScene.viewpoints.count : 0
+    property int nbViewpoints: _currentScene && _currentScene.viewpoints ? _currentScene.viewpoints.count : 0
 
     Settings {
         id: settings_SequencePlayer
@@ -103,7 +103,7 @@ FloatingPane {
         }
 
         function onImageListChanged() {
-            nbViewpoints = Qt.binding(function() { return _currentScene ? _currentScene.viewpoints.count : 0 })
+            nbViewpoints = Qt.binding(function() { return _currentScene && _currentScene.viewpoints ? _currentScene.viewpoints.count : 0 })
         }
     }
 

@@ -74,6 +74,14 @@ DelegateModel {
         return -1
     }
 
+    /// Get the item (with its 'model' roles) at 'filteredIndex', null if out of range
+    function getItemAt(filteredIndex) {
+        if (filteredIndex >= 0 && filteredIndex < filteredItems.count) {
+            return filteredItems.get(filteredIndex)
+        }
+        return null
+    }
+
     /// Get the model.object for the item at 'filteredIndex'
     function getObjectAt(filteredIndex) {
         if (filteredIndex >= 0 && filteredIndex < filteredItems.count) {

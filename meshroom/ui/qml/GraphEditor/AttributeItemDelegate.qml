@@ -344,11 +344,23 @@ RowLayout {
             switch (attribute.type) {
                 case "ListAttribute":
                     return listAttributeComponent
+                case "DataList":
+                    return dataListComponent
                 case "GroupAttribute":
                 case "AnySet":
                     return groupAttributeComponent
                 default:
                     return valueComponent
+            }
+        }
+
+        // A DataList holds plain data: only its number of elements is shown, read-only
+        Component {
+            id: dataListComponent
+            Label {
+                text: (attribute && attribute.value ? attribute.value.count : 0) + " elements"
+                verticalAlignment: Text.AlignVCenter
+                enabled: false
             }
         }
 

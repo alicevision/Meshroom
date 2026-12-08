@@ -38,13 +38,27 @@ Item {
     property int thumbnailStatus: Image.Null
     property int retryCount: 0
 
+    property alias viewId: _viewpoint.viewId
+
+    /// Return the value of the field 'name' of the viewpoint, 'defaultValue' if there is no viewpoint.
+    function viewpointField(name, defaultValue) {
+        if (!root.viewpoint || !_currentScene)
+            return defaultValue
+        // Binding dependency: a GroupAttribute viewpoint (ListAttribute) notifies the edits of its fields
+        // through 'value'. Undefined on a DataList element, a plain object replaced as a whole when edited.
+        root.viewpoint.value
+        const value = _currentScene.viewpointField(root.viewpoint, name)
+        return value === null || value === undefined ? defaultValue : value
+    }
+
     // Retrieve viewpoints inner data
     QtObject {
         id: _viewpoint
-        property url source: viewpoint ? Filepath.stringToUrl(viewpoint.get("path").value) : ''
-        property int viewId: viewpoint ? viewpoint.get("viewId").value : -1
-        property string metadataStr: viewpoint ? viewpoint.get("metadata").value : ''
-        property var metadata: metadataStr ? JSON.parse(viewpoint.get("metadata").value) : {}
+        property url source: root.viewpoint ? Filepath.stringToUrl(root.viewpointField("path", "")) : ""
+        // var, not int: viewIds are 32-bit unsigned integers
+        property var viewId: root.viewpointField("viewId", -1)
+        property string metadataStr: root.viewpointField("metadata", "")
+        property var metadata: metadataStr ? JSON.parse(metadataStr) : {}
     }
 
     // Update thumbnail location

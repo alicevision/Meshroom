@@ -209,6 +209,14 @@ Panel {
         ]
         property var reconstructionFilter: undefined
 
+        // Return the viewpoint of a DelegateModel item: the "element" role of a DataList (plain object),
+        // or the "object" role of a ListAttribute (GroupAttribute). Null if the item has no model anymore.
+        function viewpointOf(item) {
+            if (!item || !item.model)
+                return null
+            return item.model.element !== undefined ? item.model.element : item.model.object
+        }
+
         // Override modelData to return basename of viewpoint's path for sorting
         function modelData(item, roleName_) {
             var roleNameAndCmd = roleName_.split(".")
@@ -218,13 +226,17 @@ Panel {
                 roleName = roleNameAndCmd[0]
                 cmd = roleNameAndCmd[1]
             }
+            var viewpoint = viewpointOf(item)
             if (cmd === "isReconstructed")
-                return _currentScene.isReconstructed(item.model.object);
+                return _currentScene.isReconstructed(viewpoint);
 
-            var value = item.model.object.childAttribute(roleName).value;
+            var value = _currentScene.viewpointField(viewpoint, roleName);
+            // Missing viewpoint: an empty string, which matches only an empty filter and sorts first
+            if (value === null || value === undefined)
+                return ""
             if (cmd === "basename")
                 return Filepath.basename(value);
-            if (cmd === "asString") 
+            if (cmd === "asString")
                 return value.toString();
 
             return value
@@ -273,7 +285,9 @@ Panel {
             id: imageDelegate
 
             layoutMode: root.displayMode
-            viewpoint: object.value
+            // DataList: the "element" role (plain object); ListAttribute: the "object" role (GroupAttribute).
+            // 'model' can be null while the delegate is being destroyed.
+            viewpoint: model ? (model.element !== undefined ? model.element : model.object) : null
             cellID: DelegateModel.filteredIndex
             width: layoutLoader.item ? (displayMode === ImageGallery.LayoutModes.List ? layoutLoader.item.width : layoutLoader.item.cellWidth) : 0
             height: layoutLoader.item ? layoutLoader.item.cellHeight : 0
@@ -352,7 +366,7 @@ Panel {
 
                 var objects = []
                 for (var i = 0; i < model.selectedIndices.length; i++) {
-                    var obj = model.getObjectAt(model.selectedIndices[i])
+                    var obj = model.viewpointOf(model.getItemAt(model.selectedIndices[i]))
                     if (obj)
                         objects.push(obj)
                 }
@@ -399,22 +413,22 @@ Panel {
                 anchors.margins: 2
                 spacing: 2
 
-                property bool valid: Qt.isQtObject(object) // object can be evaluated to null at some point during creation/deletion
-                property bool inViews: valid && _currentScene && _currentScene.sfmReport && _currentScene.isInViews(object)
+                property bool valid: !!imageDelegate.viewpoint // can be null at some point during creation/deletion
+                property bool inViews: valid && _currentScene && _currentScene.sfmReport && _currentScene.isInViews(imageDelegate.viewpoint)
 
                 // Camera Initialization indicator
                 IntrinsicsIndicator {
-                    intrinsic: parent.valid && _currentScene ? _currentScene.getIntrinsic(object) : null
+                    intrinsic: parent.valid && _currentScene ? _currentScene.getIntrinsic(imageDelegate.viewpoint) : null
                     metadata: imageDelegate.metadata
                 }
 
                 // Rig indicator
                 Loader {
                     id: rigIndicator
-                    property int rigId: parent.valid ? object.childAttribute("rigId").value : -1
+                    property int rigId: parent.valid ? imageDelegate.viewpointField("rigId", -1) : -1
                     active: rigId >= 0
                     sourceComponent: ImageBadge {
-                        property int rigSubPoseId: model.object.childAttribute("subPoseId").value
+                        property int rigSubPoseId: imageDelegate.viewpointField("subPoseId", -1)
                         text: MaterialIcons.link
                         ToolTip.text: "<b>Rig: Initialized</b><br>" +
                                         "Rig ID: " + rigIndicator.rigId + " <br>" +
@@ -425,7 +439,7 @@ Panel {
                 // Center of SfMTransform
                 Loader {
                     id: sfmTransformIndicator
-                    active: viewpoint && (viewpoint.get("viewId").value === centerViewId)
+                    active: !!imageDelegate.viewpoint && imageDelegate.viewId === centerViewId
                     sourceComponent: ImageBadge {
                         text: MaterialIcons.gamepad
                         ToolTip.text: "Camera used to define the center of the scene."
@@ -439,7 +453,7 @@ Panel {
                     active: parent.inViews
                     visible: active
                     sourceComponent: ImageBadge {
-                        property bool reconstructed: _currentScene.sfmReport && _currentScene.isReconstructed(model.object)
+                        property bool reconstructed: _currentScene && _currentScene.sfmReport && _currentScene.isReconstructed(imageDelegate.viewpoint)
                         text: reconstructed ? MaterialIcons.videocam : MaterialIcons.videocam_off
                         color: reconstructed ? Colors.green : Colors.red
                         ToolTip.text: "<b>Camera: " + (reconstructed ? "" : "Not ") + "Reconstructed</b>"

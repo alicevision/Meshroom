@@ -66,7 +66,9 @@ ListView {
         if (root.currentItem) {
             if (tempCameraInit !== null && root.currentIndex == 0)
                 _currentScene.selectedViewId = -1
-            _currentScene.selectedViewId = root.currentItem.viewpoint.get("viewId").value
+            // The viewpoint of the delegate can be null while it is being destroyed: keep the selection then
+            if (root.currentItem.viewpoint)
+                _currentScene.selectedViewId = String(root.currentItem.viewId)
             if (sortedModel && sortedModel.selectedIndex !== root.currentIndex) {
                 sortedModel.selectedIndex = root.currentIndex
                 sortedModel.selectedIndices = [root.currentIndex]

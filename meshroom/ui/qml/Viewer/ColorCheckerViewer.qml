@@ -57,10 +57,10 @@ Item {
             return
         }
 
-        var currentImagePath = (root.viewpoint && root.viewpoint.attribute && root.viewpoint.attribute.childAttribute("path"))
-                               ? root.viewpoint.attribute.childAttribute("path").value : null
-        var viewId = (root.viewpoint && root.viewpoint.attribute && root.viewpoint.attribute.childAttribute("viewId"))
-                     ? root.viewpoint.attribute.childAttribute("viewId").value : null
+        // 'viewpoint' is a ViewpointWrapper: its viewpointData is the viewpoint in either form (GroupAttribute or plain object)
+        var viewpointData = root.viewpoint ? root.viewpoint.viewpointData : null
+        var currentImagePath = viewpointData ? _currentScene.viewpointField(viewpointData, "path") : null
+        var viewId = viewpointData ? _currentScene.viewpointField(viewpointData, "viewId") : null
 
         for (var i = 0; i < root.json.checkers.length; i++) {
             // Only load ccheckers for the current view

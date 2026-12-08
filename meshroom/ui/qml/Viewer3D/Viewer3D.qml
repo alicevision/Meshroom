@@ -549,10 +549,11 @@ Item {
             return ""
         }
 
+        root.scene.viewpoints.revision  // Binding dependency (DataList: edited rows)
         for (let i = 0; i < root.scene.viewpoints.count; i++)
         {
             const vp = root.scene.viewpoints.at(i)
-            if (vp.childAttribute("viewId").value == root.scene.pickedViewId)
+            if (root.scene.viewpointField(vp, "viewId") == root.scene.pickedViewId)
             {
                 const resolved = Filepath.resolve(path, vp)
                 return Filepath.exists(resolved) ? resolved : ""

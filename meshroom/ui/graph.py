@@ -1508,6 +1508,11 @@ class UIGraph(QObject):
     def removeAttribute(self, attribute):
         self.push(commands.ListAttributeRemoveCommand(self._graph, attribute))
 
+    @Slot(Attribute, int)
+    def removeDataListElement(self, attribute, index):
+        """ Remove the element at 'index' of a DataList attribute (undoable). """
+        self.push(commands.DataListRemoveCommand(self._graph, attribute, index))
+
     @Slot(Attribute, str, result=Attribute)
     def addAnySetAttribute(self, attribute, attributeType):
         """

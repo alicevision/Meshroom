@@ -1,3 +1,4 @@
+import copy
 import logging
 import traceback
 from contextlib import contextmanager
@@ -7,6 +8,7 @@ from PySide6.QtCore import Property, Signal
 from PySide6.QtQml import QJSValue
 
 from meshroom.core.attribute import Attribute, Flow, ListAttribute, AnySet
+from meshroom.core.dataListAttribute import DataListAttribute
 from meshroom.core.exception import CyclicDependencyError,InvalidEdgeError
 from meshroom.core.graph import Graph, GraphModification
 from meshroom.core.node import Position, CompatibilityIssue
@@ -591,6 +593,27 @@ class ListAttributeRemoveCommand(GraphCommand):
     def undoImpl(self):
         listAttribute = self.getAttribute()
         listAttribute.insert(self.index, self.value)
+
+
+class DataListRemoveCommand(GraphCommand):
+    """ Remove 'count' rows from 'index' of a DataList attribute; the undo inserts them back. """
+    def __init__(self, graph, attribute, index, count=1, parent=None):
+        super().__init__(graph, parent)
+        assert isinstance(attribute, DataListAttribute)
+        self.attrName = attribute.fullName
+        self.index = index
+        self.count = count
+        # Deep copy of the removed rows, never the attribute itself
+        self.rows = copy.deepcopy(attribute.getSerializedValue()[index:index + count])
+        self.setText(f"Remove {count} element(s) from {self.attrName}")
+
+    def redoImpl(self):
+        # Raises IndexError for an invalid range: UndoStack.tryAndPush logs it and does not push the command
+        self.graph.attribute(self.attrName).remove(self.index, self.count)
+        return True
+
+    def undoImpl(self):
+        self.graph.attribute(self.attrName).insert(self.index, copy.deepcopy(self.rows))
 
 
 class RemoveAnySetAttributeCommand(GraphCommand):

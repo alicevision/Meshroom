@@ -2082,9 +2082,14 @@ class AnySet(GroupAttribute):
 
     @staticmethod
     def _checkChildDesc(attributeDesc: AttributeDescription):
-        """ Raise a ValueError if 'attributeDesc' cannot be the description of a child (a DataList cannot). """
+        """ Raise a ValueError if 'attributeDesc' is, or holds in its items or elements, a DataList. """
         if isinstance(attributeDesc, desc.DataList):
             raise ValueError(f"'{attributeDesc.name}': a DataList cannot be a child of an AnySet.")
+        if isinstance(attributeDesc, desc.ListAttribute):
+            AnySet._checkChildDesc(attributeDesc.elementDesc)
+        elif isinstance(attributeDesc, desc.GroupAttribute):
+            for item in attributeDesc.items:
+                AnySet._checkChildDesc(item)
 
     @staticmethod
     def _setupOutputChild(attribute: Attribute):

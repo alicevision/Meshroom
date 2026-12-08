@@ -448,6 +448,10 @@ def test_anySetRefusesDataList():
             node.ins.insertAttribute(dataListDesc.asDict(), 0)
         with pytest.raises(ValueError, match="viewpoints"):
             node.ins.duplicateAttribute(DataListAttribute(node, dataListDesc, False))
+        # Nested in a group child
+        groupDesc = desc.GroupAttribute(name="grp", label="", description="", items=[makeDesc()])
+        with pytest.raises(ValueError, match="viewpoints"):
+            node.ins.insertAttribute(groupDesc.asDict(), 0)
         assert len(node.ins.value) == 0
 
 

@@ -269,7 +269,7 @@ Panel {
             }
         }
 
-        delegate: ImageDelegate {
+        delegate: RecordDelegate {
             id: imageDelegate
 
             layoutMode: root.displayMode
@@ -505,14 +505,14 @@ Panel {
         
         Component {
             id: gridViewComponent
-            ImageGridView {
+            RecordGridView {
                 id: gridView
             }
         }
 
         Component {
             id: listViewComponent
-            ImageListView {
+            RecordListView {
                 id: listView
             }
         }

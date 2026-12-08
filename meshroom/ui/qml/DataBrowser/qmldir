@@ -1,7 +1,7 @@
 module DataBrowser
 
 DataBrowser 1.0 DataBrowser.qml
-ImageDelegate 1.0 ImageDelegate.qml
-ImageGridView 1.0 ImageGridView.qml
-ImageListView 1.0 ImageListView.qml
+RecordDelegate 1.0 RecordDelegate.qml
+RecordGridView 1.0 RecordGridView.qml
+RecordListView 1.0 RecordListView.qml
 

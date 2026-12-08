@@ -523,6 +523,8 @@ class DataList(Attribute):
                 raise ValueError(f"DataList '{name}': the item '{item.name}' cannot be keyable.")
             if callable(item._enabled):
                 raise ValueError(f"DataList '{name}': the item '{item.name}' cannot have a callable 'enabled'.")
+            if callable(item._value):
+                raise ValueError(f"DataList '{name}': the item '{item.name}' cannot have a callable 'value'.")
 
     def getInstanceType(self):
         # Import within the method to prevent cyclic dependencies

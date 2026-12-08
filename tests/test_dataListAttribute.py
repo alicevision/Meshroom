@@ -41,6 +41,12 @@ def test_descRejectsCallableEnabled():
         desc.DataList(name="myData", items=[item])
 
 
+def test_descRejectsCallableValue():
+    item = desc.IntParam(name="i", label="", description="", value=lambda attr: 0, range=None)
+    with pytest.raises(ValueError, match="myData"):
+        desc.DataList(name="myData", items=[item])
+
+
 def test_descRejectsCommandLineGroup():
     with pytest.raises(ValueError, match="myData"):
         desc.DataList(name="myData", items=[], commandLineGroup="allParams")
@@ -146,6 +152,42 @@ def test_sameSerializedAndPrimitiveValues(nodes):
         assert dataNode.viewpoints.getPrimitiveValue(exportDefault) == listNode.viewpoints.getPrimitiveValue(exportDefault)
     # The row equal to all defaults is dropped
     assert len(dataNode.viewpoints.getPrimitiveValue(False)) == len(ROWS) + 1
+
+
+MIXED_ITEMS = [
+    desc.FloatParam(name="f", label="F", description="", value=0.5, range=None),
+    desc.BoolParam(name="b", label="B", description="", value=False),
+    desc.ChoiceParam(name="c", label="C", description="", value="x", values=["x", "y"], exclusive=True),
+    desc.ChoiceParam(name="m", label="M", description="", value=["x"], values=["x", "y", "z"], exclusive=False),
+    desc.File(name="p", label="P", description="", value=""),
+]
+
+
+class NodeWithMixedList(desc.Node):
+    inputs = [desc.ListAttribute(name="rows", commandLineGroup="",
+                                 elementDesc=desc.GroupAttribute(name="row", label="R", description="", items=MIXED_ITEMS))]
+
+
+class NodeWithMixedData(desc.Node):
+    inputs = [desc.DataList(name="rows", items=MIXED_ITEMS)]
+
+
+def test_sameUidAndValuesOnOtherItemTypes():
+    """ UID and values parity with a ListAttribute of GroupAttributes for float, bool, choice and file items. """
+    rows = [{"f": 1, "b": True, "c": "y", "m": ["z", "x"], "p": "/a/b"}, {"m": "y,z"}, {}]
+    with registeredNodeTypes([NodeWithMixedList, NodeWithMixedData]):
+        graph = Graph()
+        listNode = graph.addNewNode("NodeWithMixedList")
+        dataNode = graph.addNewNode("NodeWithMixedData")
+        defaultUid = dataNode.rows.uid()
+        for node in (listNode, dataNode):
+            node.rows.value = copy.deepcopy(rows)
+        assert dataNode.rows.uid() == listNode.rows.uid() != defaultUid
+        assert dataNode._uid == nodeUidWithType(listNode, dataNode.nodeType)
+        assert dataNode.rows.getSerializedValue() == listNode.rows.getSerializedValue()
+        assert dataNode.rows.getSerializedValue()[0] == {"f": 1.0, "b": True, "c": "y", "m": ["z", "x"], "p": "/a/b"}
+        for exportDefault in (True, False):
+            assert dataNode.rows.getPrimitiveValue(exportDefault) == listNode.rows.getPrimitiveValue(exportDefault)
 
 
 def test_missingFieldsFilledWithDefaults(nodes):

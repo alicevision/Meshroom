@@ -604,8 +604,8 @@ class DataListRemoveCommand(GraphCommand):
         self.attrName = attribute.fullName
         self.index = index
         self.count = count
-        # Deep copy of the removed rows, never the attribute itself
-        self.rows = copy.deepcopy(attribute.getSerializedValue()[index:index + count])
+        # Deep copy of the removed rows only (not the whole list), never the attribute itself
+        self.rows = copy.deepcopy(list(attribute.value[index:index + count]))
         self.setText(f"Remove {count} element(s) from {self.attrName}")
 
     def redoImpl(self):

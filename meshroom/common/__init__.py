@@ -32,7 +32,8 @@ def init(backend):
         from .qt import DictModel, ListModel, DataListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
     elif backend == Backend.STANDALONE:
         # Core types
-        from .core import DictModel, ListModel, DataListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
+        from .core import (DictModel, ListModel, DataListModel, Slot, Signal, Property, BaseObject, Variant,
+                           VariantList, JSValue)
 
 
 def strtobool(val: str):

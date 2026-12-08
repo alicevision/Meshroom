@@ -11,7 +11,7 @@ please refer to [AliceVision changelog](https://github.com/alicevision/AliceVisi
 
 ### API changes
 
-- [ui] Viewpoints (e.g. `CameraInit.viewpoints`) may now be a `DataList`, whose elements are plain dicts instead of `GroupAttribute`s: plugins should read their fields with `meshroom.ui.viewpoints.field(viewpoint, "path")` (both forms) or `viewpoint["path"]`, instead of `viewpoint.path.value`. In QML, use `Scene.viewpointField(viewpoint, "path")`; `ViewpointWrapper.attribute` is `null` for a `DataList`, use `ViewpointWrapper.viewpointData` instead.
+- [ui] Viewpoints (e.g. `CameraInit.viewpoints`) may now be a `DataList`, whose elements are plain dicts instead of `GroupAttribute`s: node code (e.g. `processChunk`) should read a row as a dict (`viewpoint["path"]`) instead of `viewpoint.path.value`, without depending on `meshroom.ui`; UI code reading both forms can use `meshroom.ui.viewpoints.field(viewpoint, "path")`. In QML, use `Scene.viewpointField(viewpoint, "path")`; `ViewpointWrapper.attribute` is `null` for a `DataList`, use `ViewpointWrapper.viewpointData` instead.
 
 ## Meshroom 2025.1.0 (2025/08/18)
 

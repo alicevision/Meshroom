@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import threading
 
 from meshroom.common import DataListModel, Property, Variant
@@ -172,6 +173,12 @@ class DataListAttribute(Attribute):
             if nonDefault:
                 primitiveValue.append(nonDefault)
         return primitiveValue
+
+    # Override
+    def getValueStr(self, withQuotes=True) -> str:
+        """ Return the JSON of the elements (deterministic), quoted with double quotes if 'withQuotes'. """
+        valueStr = json.dumps(self.getPrimitiveValue(), sort_keys=True)
+        return f'"{valueStr}"' if withQuotes else valueStr
 
     # Override
     def upgradeValue(self, exportedValue):

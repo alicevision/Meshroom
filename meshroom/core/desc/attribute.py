@@ -508,6 +508,8 @@ class DataList(Attribute):
                                        validators=validators)
 
         # Validate after the base initialization, so that a rejected description is cleanly destroyed
+        if not items:
+            raise ValueError(f"DataList '{name}' must have at least one item.")
         if commandLineGroup:
             raise ValueError(f"DataList '{name}' cannot be part of a command line group (got '{commandLineGroup}').")
         allowedTypes = (IntParam, FloatParam, BoolParam, StringParam, File, ChoiceParam)

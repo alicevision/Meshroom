@@ -2081,6 +2081,12 @@ class AnySet(GroupAttribute):
                 AnySet._makeInvalidatingAndEnabled(item)
 
     @staticmethod
+    def _checkChildDesc(attributeDesc: AttributeDescription):
+        """ Raise a ValueError if 'attributeDesc' cannot be the description of a child (a DataList cannot). """
+        if isinstance(attributeDesc, desc.DataList):
+            raise ValueError(f"'{attributeDesc.name}': a DataList cannot be a child of an AnySet.")
+
+    @staticmethod
     def _setupOutputChild(attribute: Attribute):
         """ Make a created output child a dynamic output: its value is written by the computation,
             so its UID is derived from the node UID rather than from its value.
@@ -2113,6 +2119,7 @@ class AnySet(GroupAttribute):
             Duplicated name's are handled by _renameAttributeDescriptionInPlace()
         """
 
+        AnySet._checkChildDesc(attribute.desc)
         newDesc = attribute.desc.clone()
         AnySet._makeInvalidatingAndEnabled(newDesc)
         self._renameAttributeDescriptionInPlace(newDesc)
@@ -2168,6 +2175,7 @@ class AnySet(GroupAttribute):
         attributeDesc = attributeDescriptionFactory(serializedAttribute)
         if attributeDesc is None:
             return None
+        AnySet._checkChildDesc(attributeDesc)
 
         restoredAttribute = attributeFactory(
             description=attributeDesc,

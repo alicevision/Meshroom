@@ -9,6 +9,7 @@ from meshroom.core.attribute import attributeDescriptionFactory
 from meshroom.core.dataListAttribute import DataListAttribute
 from meshroom.core.graph import Graph, loadGraph
 from meshroom.core.node import Node
+from meshroom.nodes.general.GraphIO import GraphInput
 
 from .dataListNodes import VIEWPOINT_ITEMS, NodeWithViewpointsList, NodeWithViewpointsData, NodeWithDataListOutput
 from .utils import registeredNodeTypes
@@ -381,3 +382,85 @@ def test_outputGetPrimitiveValueDuringSwap():
             module.threading.main_thread = mainThreadFn
             release.set()
         assert result == [[{"a": 2, "b": "dflt"}, {"a": 3, "b": "dflt"}]]
+
+
+# --- Core integration: node size, partial serialization, links, AnySet, value string ---
+
+def test_nodeSizeFromDataList(nodes):
+    listNode, dataNode = nodes
+    setBoth(nodes, ROWS)
+    assert dataNode.evaluateSize() == 5
+    assert dataNode.evaluateSize() == listNode.evaluateSize()
+
+
+def test_copyPasteRoundTrip(nodes):
+    _, dataNode = nodes
+    graph = dataNode.graph
+    dataNode.viewpoints.value = copy.deepcopy(ROWS)
+    # Same path as the copy/paste of the UI: partial serialization, then import in a graph
+    pasted = Graph("")
+    pasted._deserialize(graph.serializePartial([dataNode]))
+    newNode = pasted.node(dataNode.name)
+    assert newNode.viewpoints.getSerializedValue() == dataNode.viewpoints.getSerializedValue()
+    assert newNode.viewpoints.uid() == dataNode.viewpoints.uid()
+    # Duplication inside the graph
+    duplicated = graph.duplicateNodes([dataNode])[dataNode]
+    assert duplicated[0].viewpoints.getSerializedValue() == dataNode.viewpoints.getSerializedValue()
+    assert duplicated[0].viewpoints.uid() == dataNode.viewpoints.uid()
+
+
+def test_partialSerializationDropsLinkToExcludedNode(nodes):
+    _, dataNode = nodes
+    graph = dataNode.graph
+    other = graph.addNewNode("NodeWithViewpointsData")
+    graph.addEdge(other.viewpoints, dataNode.viewpoints)
+    pasted = Graph("")
+    pasted._deserialize(graph.serializePartial([dataNode]))
+    newNode = pasted.node(dataNode.name)
+    assert not newNode.viewpoints.isLink
+    assert len(newNode.viewpoints) == 0
+
+
+def test_wholeAttributeLink(nodes):
+    _, dataNodeA = nodes
+    graph = dataNodeA.graph
+    dataNodeB = graph.addNewNode("NodeWithViewpointsData")
+    dataNodeA.viewpoints.value = copy.deepcopy(ROWS)
+    graph.addEdge(dataNodeA.viewpoints, dataNodeB.viewpoints)
+    assert dataNodeB.viewpoints.uid() == dataNodeA.viewpoints.uid()
+    with pytest.raises(RuntimeError):
+        dataNodeB.viewpoints.remove(0)
+
+
+def test_elementPathRefused(nodes):
+    # Pinning test: getAnyAttribute already refuses an index into a non-ListAttribute
+    _, dataNode = nodes
+    dataNode.viewpoints.value = copy.deepcopy(ROWS)
+    with pytest.raises(ValueError):
+        dataNode.graph.attribute(f"{dataNode.name}.viewpoints[0].path")
+
+
+def test_anySetRefusesDataList():
+    dataListDesc = makeDesc()
+    with registeredNodeTypes([GraphInput]):
+        node = Graph().addNewNode("GraphInput")
+        with pytest.raises(ValueError, match="viewpoints"):
+            node.ins.insertAttribute(dataListDesc.asDict(), 0)
+        with pytest.raises(ValueError, match="viewpoints"):
+            node.ins.duplicateAttribute(DataListAttribute(node, dataListDesc, False))
+        assert len(node.ins.value) == 0
+
+
+def test_getValueStr(nodes):
+    listNode, dataNode = nodes
+    other = dataNode.graph.addNewNode("NodeWithViewpointsData")
+    setBoth([dataNode, other], ROWS)
+    assert dataNode.viewpoints.getValueStr() == other.viewpoints.getValueStr()
+    assert "object at" not in dataNode.viewpoints.getValueStr()
+    assert dataNode.viewpoints.getValueStr().startswith('"') and dataNode.viewpoints.getValueStr().endswith('"')
+    assert not dataNode.viewpoints.getValueStr(withQuotes=False).startswith('"')
+
+
+def test_descRejectsEmptyItems():
+    with pytest.raises(ValueError, match="myData"):
+        desc.DataList(name="myData", items=[])

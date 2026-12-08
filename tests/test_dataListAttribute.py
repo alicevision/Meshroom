@@ -468,3 +468,16 @@ def test_getValueStr(nodes):
 def test_descRejectsEmptyItems():
     with pytest.raises(ValueError, match="myData"):
         desc.DataList(name="myData", items=[])
+
+
+def test_anySetLoadSkipsDataListChildren(caplog):
+    dataListData = makeDesc().asDict()
+    groupData = desc.GroupAttribute(name="grp", label="", description="", items=[makeDesc()]).asDict()
+    okData = {"name": "ok", "label": "", "description": "", "type": "IntParam", "value": 3, "range": [0, 10, 1]}
+    with registeredNodeTypes([GraphInput]):
+        node = Graph().addNewNode("GraphInput")
+        with caplog.at_level("ERROR"):
+            node.ins._setChildrenValues({"children": [dataListData, okData, groupData]})
+        assert [child.name for child in node.ins.value] == ["ok"]
+        assert "viewpoints" in caplog.text
+        assert "grp" in caplog.text

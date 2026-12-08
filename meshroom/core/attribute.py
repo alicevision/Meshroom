@@ -2439,8 +2439,16 @@ class AnySet(GroupAttribute):
                 if attributeClass is None or not issubclass(attributeClass, AttributeDescription):
                     continue
 
+                childDesc = attributeDescriptionFactory(attrChildValue)
+                try:
+                    AnySet._checkChildDesc(childDesc)
+                except ValueError as e:
+                    # Skip the offending child rather than aborting the whole load
+                    logging.error(f"Skipping AnySet child '{childName}' of '{self.fullName}': {e}")
+                    continue
+
                 childAttr = attributeFactory(
-                    description = attributeDescriptionFactory(attrChildValue),
+                    description = childDesc,
                     value = serializedValue,
                     isOutput = self.isOutput,
                     node = self.node,

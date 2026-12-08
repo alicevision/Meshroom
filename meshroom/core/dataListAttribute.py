@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import threading
 
 from meshroom.common import DataListModel, Property, Variant
 from meshroom.core import hashValue
@@ -16,6 +17,9 @@ class DataListAttribute(Attribute):
     The values, the serialization and the UID are the same as for a ListAttribute of GroupAttributes
     with the same items.
     """
+
+    # Sentinel for "no pending dynamic value" (None is a valid pending value: a reset)
+    _NO_PENDING_VALUE = object()
 
     def __init__(self, node, attributeDesc, isOutput: bool, root=None, parent=None):
         super().__init__(node, attributeDesc, isOutput, root, parent)
@@ -83,10 +87,20 @@ class DataListAttribute(Attribute):
 
     # Override
     def _initValue(self):
+        # Pending value of a dynamic output, set from any thread and swapped into the model on the main thread
+        self._dynamicValueLock = threading.Lock()
+        self._dynamicValue = DataListAttribute._NO_PENDING_VALUE
         self._value = DataListModel([item.name for item in self._desc.items], parent=self)
 
     # Override
     def _setValue(self, value):
+        if self.isOutput:
+            # Outputs are set in a worker thread (processChunk): only store the validated rows, which is
+            # pure Python. The model is updated on the main thread by _resolveValue.
+            rows = None if value is None else self._validateRows(value)
+            with self._dynamicValueLock:
+                self._dynamicValue = rows  # None is a pending reset
+            return
         if value is None:
             self.resetToDefaultValue()
             return
@@ -100,6 +114,24 @@ class DataListAttribute(Attribute):
     def resetToDefaultValue(self):
         self._value.reset([])
         self._notifyValueChanged()
+
+    def _populateFromDynamicValue(self, value):
+        """ Store the value loaded from the values file as pending, and notify (as ListAttribute does). """
+        self._setValue(value)
+        self.valueChanged.emit()
+
+    # Override
+    def _resolveValue(self):
+        """ Swap the pending value of a dynamic output into the model, on the main thread only. """
+        if self._dynamicValue is DataListAttribute._NO_PENDING_VALUE:
+            return
+        if threading.current_thread() is not threading.main_thread():
+            return
+        with self._dynamicValueLock:
+            pendingValue = self._dynamicValue
+            self._dynamicValue = DataListAttribute._NO_PENDING_VALUE
+        self._value.reset(pendingValue or [])
+        self.valueChanged.emit()
 
     # Override
     def getDefaultValue(self) -> list:
@@ -116,7 +148,12 @@ class DataListAttribute(Attribute):
         """
         Return the elements as a list of dicts. Without 'exportDefault', the fields equal to their default value
         are dropped, as well as the elements whose fields are all default (as ListAttribute/GroupAttribute do).
+        A pending value of a dynamic output is returned without touching the model.
         """
+        with self._dynamicValueLock:
+            pending = self._dynamicValue
+        if pending is not DataListAttribute._NO_PENDING_VALUE:
+            return [dict(row) for row in pending or []]
         if exportDefault:
             return [dict(row) for row in self._value]
         defaults = {item.name: self._itemDefaultValue(item) for item in self._desc.items}
@@ -142,6 +179,8 @@ class DataListAttribute(Attribute):
     # Override
     def uid(self):
         """ Same UID as a ListAttribute of GroupAttributes holding the same values (see ListAttribute.uid). """
+        if self.isOutput and self._desc.isDynamicValue:
+            return hashValue((self.name, self.node._uid))
         if self.isLink:
             return self._getInputLink(recursive=True).uid()
 

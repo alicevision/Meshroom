@@ -1,15 +1,16 @@
 import copy
+import threading
 
 import pytest
 
 from meshroom.common import DataListModel
-from meshroom.core import desc
+from meshroom.core import desc, hashValue
 from meshroom.core.attribute import attributeDescriptionFactory
 from meshroom.core.dataListAttribute import DataListAttribute
-from meshroom.core.graph import Graph
+from meshroom.core.graph import Graph, loadGraph
 from meshroom.core.node import Node
 
-from .dataListNodes import VIEWPOINT_ITEMS, NodeWithViewpointsList, NodeWithViewpointsData
+from .dataListNodes import VIEWPOINT_ITEMS, NodeWithViewpointsList, NodeWithViewpointsData, NodeWithDataListOutput
 from .utils import registeredNodeTypes
 
 
@@ -78,7 +79,7 @@ ROWS = [{"viewId": 10 + i, "poseId": 10 + i, "path": f"/img/{i}.jpg", "intrinsic
 @pytest.fixture
 def nodes():
     """ Yield a (listNode, dataNode) pair holding the same viewpoints in object mode and in plain-data mode. """
-    with registeredNodeTypes([NodeWithViewpointsList, NodeWithViewpointsData]):
+    with registeredNodeTypes([NodeWithViewpointsList, NodeWithViewpointsData, NodeWithDataListOutput]):
         graph = Graph()
         listNode = graph.addNewNode("NodeWithViewpointsList")
         dataNode = graph.addNewNode("NodeWithViewpointsData")
@@ -276,3 +277,36 @@ def test_removeOneOf10kBoundedSignals(nodes):
         element.fullNameChanged.connect(lambda: fullNameCalls.append(1))
     listNode.viewpoints.remove(0)
     assert len(fullNameCalls) >= 10000
+
+
+EXPECTED_OUTPUT_ROWS = [{"a": 1, "b": "x"}, {"a": 2, "b": "dflt"}]
+
+
+def test_outputSetFromWorkerThread():
+    with registeredNodeTypes([NodeWithDataListOutput]):
+        node = Node("NodeWithDataListOutput")
+        thread = threading.Thread(target=lambda: setattr(node.rows, "value", [{"a": 1, "b": "x"}, {"a": 2}]))
+        thread.start()
+        thread.join()
+        assert node.rows.getPrimitiveValue() == EXPECTED_OUTPUT_ROWS
+        assert [dict(r) for r in node.rows.value] == EXPECTED_OUTPUT_ROWS
+        assert len(node.rows) == 2
+
+
+def test_outputSavedAndReloaded(graphSavedOnDisk):
+    with registeredNodeTypes([NodeWithDataListOutput]):
+        graph = graphSavedOnDisk
+        node = graph.addNewNode("NodeWithDataListOutput")
+        graph.save()
+        node.process(inCurrentEnv=True)
+        assert node.rows.getPrimitiveValue() == EXPECTED_OUTPUT_ROWS
+
+        reloaded = loadGraph(graph.filepath).node(node.name)
+        assert reloaded.rows.getPrimitiveValue() == EXPECTED_OUTPUT_ROWS
+        assert [dict(r) for r in reloaded.rows.value] == EXPECTED_OUTPUT_ROWS
+
+
+def test_outputUidDerivedFromNode():
+    with registeredNodeTypes([NodeWithDataListOutput]):
+        node = Node("NodeWithDataListOutput")
+        assert node.rows.uid() == hashValue(("rows", node._uid))

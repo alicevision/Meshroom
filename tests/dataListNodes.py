@@ -28,3 +28,19 @@ class NodeWithViewpointsData(desc.Node):
     inputs = [
         desc.DataList(name="viewpoints", items=VIEWPOINT_ITEMS)
     ]
+
+
+class NodeWithDataListOutput(desc.Node):
+    outputs = [
+        desc.DataList(
+            name="rows",
+            items=[
+                desc.IntParam(name="a", label="A", description="", value=7, range=None),
+                desc.StringParam(name="b", label="B", description="", value="dflt"),
+            ],
+            value=None,
+        )
+    ]
+
+    def processChunk(self, chunk):
+        chunk.node.rows.value = [{"a": 1, "b": "x"}, {"a": 2}]

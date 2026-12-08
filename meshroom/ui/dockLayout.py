@@ -40,6 +40,9 @@ ZONES = ("center", "left", "right", "top", "bottom")
 # Panels that cannot be displayed in a floating window.
 NON_FLOATABLE_PANELS = ()
 
+# Panels renamed since layouts were stored: old id -> current id
+RENAMED_PANELS = {"imageGallery": "dataBrowser"}
+
 # Layout of the Meshroom main window by default: the viewers above, the graph and the node editors below.
 DEFAULT_LAYOUT = {
     "version": LAYOUT_VERSION,
@@ -53,7 +56,7 @@ DEFAULT_LAYOUT = {
                 "orientation": HORIZONTAL,
                 "sizes": [0.27, 0.28, 0.45],
                 "children": [
-                    {"type": "tabs", "panels": ["imageGallery"]},
+                    {"type": "tabs", "panels": ["dataBrowser"]},
                     {"type": "tabs", "panels": ["imageViewer", "textViewer"]},
                     {"type": "tabs", "panels": ["viewer3D"]},
                 ],
@@ -76,6 +79,11 @@ DEFAULT_LAYOUT = {
 def _isNumber(value):
     """ Whether a value is a finite int or float, booleans excluded. """
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _renamedPanel(panelId):
+    """ Return the current id of a panel that may have been stored under its former id. """
+    return RENAMED_PANELS.get(panelId, panelId) if isinstance(panelId, str) else panelId
 
 
 def _isPositiveNumber(value):
@@ -484,7 +492,7 @@ class DockLayout:
                 geometry = _cleanGeometry(window.get("geometry"))
                 layout["floating"].append({"id": window.get("id"), "geometry": geometry, "root": root})
         closed = data.get("closed")
-        closed = closed if isinstance(closed, list) else []
+        closed = [_renamedPanel(panelId) for panelId in closed] if isinstance(closed, list) else []
         for panelId in closed:
             if panelId in self._panelIds and panelId not in layout["closed"]:
                 layout["closed"].append(panelId)
@@ -519,12 +527,13 @@ class DockLayout:
     def _cleanTabs(self, node, seen, excluded):
         panels = []
         for panelId in node.get("panels") or []:
+            panelId = _renamedPanel(panelId)
             if panelId in self._panelIds and panelId not in seen and panelId not in excluded:
                 seen.add(panelId)
                 panels.append(panelId)
         if not panels:
             return None
-        current = node.get("current")
+        current = _renamedPanel(node.get("current"))
         return {
             "type": "tabs",
             "id": node.get("id"),
@@ -602,7 +611,7 @@ class DockLayout:
 # Panel visibility settings of the versions of Meshroom without docking ("UILayout" settings category),
 # with the panels they applied to.
 LEGACY_VISIBILITY_SETTINGS = {
-    "showImageGallery": ["imageGallery"],
+    "showImageGallery": ["dataBrowser"],
     "showImageViewer": ["imageViewer"],
     "showTextViewer": ["textViewer"],
     "showViewer3D": ["viewer3D"],

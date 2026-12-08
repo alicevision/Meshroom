@@ -64,7 +64,7 @@ Item {
 
     DockPanel {
         id: imageGalleryPanel
-        panelId: "imageGallery"
+        panelId: "dataBrowser"
         title: "Image Gallery"
         toolBar: imageGallery.headerBarItem
 

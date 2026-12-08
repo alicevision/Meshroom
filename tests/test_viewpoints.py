@@ -56,6 +56,16 @@ def test_getViewElementsBothForms(nodes):
         assert resolved == f"{10 + i}_frame_{i}_{1 + i % 2}_{10 + i}"
 
 
+def test_integralFloatIdsRestored():
+    """ A row passed through QML (JS object) holds its numbers as doubles: integral ones are read back as ints. """
+    row = dict(ROWS[0], viewId=3000000000.0, poseId=4000000000.0, intrinsicId=3500000000.0)
+    assert viewpoints.field(row, "viewId") == 3000000000
+    assert isinstance(viewpoints.field(row, "viewId"), int)
+    assert str(viewpoints.field(row, "poseId")) == "4000000000"
+    assert viewpoints.field(dict(row, viewId=1.5), "viewId") == 1.5
+    assert fileUtils.resolvePath(row, "<VIEW_ID>_<POSE_ID>_<INTRINSIC_ID>") == "3000000000_4000000000_3500000000"
+
+
 def test_viewpointLookupDataList(nodes):
     _, dataNode = nodes
     lookup = ViewpointLookup()

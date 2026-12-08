@@ -20,6 +20,7 @@ from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQml import QQmlComponent, QQmlEngine  # noqa: E402
 
 from meshroom.ui import commands  # noqa: E402
+from meshroom.ui.components.filepath import FilepathHelper  # noqa: E402
 from meshroom.ui import viewpoints  # noqa: E402
 from meshroom.ui.scene import Scene  # noqa: E402
 
@@ -155,13 +156,50 @@ QtObject {
     scene.clear()
 
 
+def checkQmlLargeIds(nodeDesc):
+    """ Ids >= 2^31 of a DataList row passed back from QML (where they are doubles) keep their integer form. """
+    if nodeDesc is not dataListNodes.CameraInitData:
+        # A GroupAttribute is passed to QML as a QObject: its values do not go through JS numbers
+        return
+    scene, node = buildScene(nodeDesc)
+    bigId = 3000000000
+    node.viewpoints.value = [dict(CAMERA_INIT_ROWS[0], viewId=bigId, poseId=bigId, intrinsicId=bigId)]
+    scene._views = {str(bigId): {"poseId": bigId}}
+    scene._poses = {bigId: {}}
+    scene._solvedIntrinsics = {str(bigId): "solved"}
+    engine = QQmlEngine()
+    engine.rootContext().setContextProperty("_scene", scene)
+    engine.rootContext().setContextProperty("_viewpoints", node.viewpoints.value)
+    filepath = FilepathHelper(engine)
+    engine.rootContext().setContextProperty("_filepath", filepath)
+    component = QQmlComponent(engine)
+    component.setData(b"""
+import QtQml
+QtObject {
+    // A copy made in JS, as done by the delegates of the gallery
+    property var vp: JSON.parse(JSON.stringify(_viewpoints.at(0)))
+    property var inViews: _scene.isInViews(vp)
+    property var reconstructed: _scene.isReconstructed(vp)
+    property var intrinsics: _scene.getSolvedIntrinsics(vp)
+    property var resolved: _filepath.resolve("<VIEW_ID>_<POSE_ID>_<INTRINSIC_ID>", vp)
+}
+""", "")
+    obj = component.create()
+    assert obj is not None, component.errors()
+    assert obj.property("inViews") is True
+    assert obj.property("reconstructed") is True
+    assert obj.property("intrinsics") == "solved"
+    assert obj.property("resolved") == f"{bigId}_{bigId}_{bigId}", obj.property("resolved")
+    scene.clear()
+
+
 if __name__ == "__main__":
     app = QGuiApplication(sys.argv[:1])
     exitCode = 0
     try:
         nodeDesc = getattr(dataListNodes, sys.argv[1])
         for check in (checkReadSites, checkSelectedViewpointRemoved, checkRemoveImage,
-                      checkRebuildIntrinsicsResetsViewpoints, checkQmlViewpointField):
+                      checkRebuildIntrinsicsResetsViewpoints, checkQmlViewpointField, checkQmlLargeIds):
             check(nodeDesc)
     except BaseException:
         traceback.print_exc()

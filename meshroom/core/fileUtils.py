@@ -40,7 +40,11 @@ def getViewElements(vp):
     """
     if isinstance(vp, dict):
         def field(name):
-            return vp[name]
+            value = vp[name]
+            # A dict may come from QML (a JS object), where numbers are doubles: restore the integer ids >= 2^31
+            if isinstance(value, float) and value.is_integer():
+                return int(value)
+            return value
     else:
         def field(name):
             return vp.childAttribute(name).value

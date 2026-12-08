@@ -19,7 +19,12 @@ def field(viewpoint, name: str):
         name: the name of the field (e.g. "viewId", "path").
     """
     if isinstance(viewpoint, dict):
-        return viewpoint[name]
+        value = viewpoint[name]
+        # A dict may come from QML (a JS object), where numbers are doubles: ids >= 2^31 (e.g. AliceVision
+        # uint32 view ids) come back as floats, which would give "3000000000.0" once converted to a string
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        return value
     return viewpoint.childAttribute(name).value
 
 

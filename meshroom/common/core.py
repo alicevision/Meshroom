@@ -154,6 +154,61 @@ class CoreListModel:
         self._objects[index:index] = iterable
 
 
+class CoreDataListModel:
+    """ Headless list model of plain dicts (see qt.DataListModel): plain attributes, no signals. """
+
+    def __init__(self, keys=(), parent=None):
+        self._rows = []
+        self._keys = list(keys)
+        self.revision = 0
+
+    @property
+    def count(self):
+        return len(self._rows)
+
+    def __len__(self):
+        return len(self._rows)
+
+    def __iter__(self):
+        return iter(self._rows)
+
+    def __getitem__(self, index):
+        return self._rows[index]
+
+    def size(self):
+        return len(self._rows)
+
+    def at(self, index):
+        return self._rows[index]
+
+    def insert(self, index, rows):
+        rows = list(rows)
+        if not 0 <= index <= len(self._rows):
+            raise IndexError("DataListModel.insert: index %s out of range" % index)
+        if not rows:
+            return
+        self._rows[index:index] = rows
+        self.revision += 1
+
+    def removeAt(self, index, count=1):
+        if count < 0 or index < 0 or index + count > len(self._rows):
+            raise IndexError("DataListModel.removeAt: range (%s, %s) out of range" % (index, count))
+        if count == 0:
+            return
+        del self._rows[index:index + count]
+        self.revision += 1
+
+    def reset(self, rows):
+        self._rows = list(rows)
+        self.revision += 1
+
+    def setRow(self, index, row):
+        if not 0 <= index < len(self._rows):
+            raise IndexError("DataListModel.setRow: index %s out of range" % index)
+        self._rows[index] = row
+        self.revision += 1
+
+
 def CoreSlot(*args, **kwargs):
     def slot_decorator(func):
         def func_wrapper(*f_args, **f_kwargs):
@@ -184,6 +239,7 @@ class CoreObject:
 
 DictModel = CoreDictModel
 ListModel = CoreListModel
+DataListModel = CoreDataListModel
 Slot = CoreSlot
 Signal = PySignal.ClassSignal
 Property = CoreProperty

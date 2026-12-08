@@ -336,6 +336,116 @@ class QObjectListModel(QtCore.QAbstractListModel):
     requestDeletion = QtCore.Signal(QtCore.QObject)
 
 
+class DataListModel(QtCore.QAbstractListModel):
+    """
+    List model of plain dicts, with no per-row QObject.
+    Each key of `keys` is exposed as a role (in order, from Qt.UserRole + 1), and the extra role
+    "element" returns the whole dict. Every mutation bumps `revision` once, and `countChanged` is
+    emitted only if the count changed. Invalid ranges raise IndexError before any signal is emitted.
+    """
+    countChanged = QtCore.Signal()
+    revisionChanged = QtCore.Signal()
+
+    def __init__(self, keys=(), parent=None):
+        super().__init__(parent)
+        self._rows = []
+        self._revision = 0
+        self._keys = list(keys)
+        self._roles = {QtCore.Qt.UserRole + 1 + i: key.encode() for i, key in enumerate(self._keys)}
+        self._elementRole = QtCore.Qt.UserRole + 1 + len(self._keys)
+        self._roles[self._elementRole] = b"element"
+
+    def roleNames(self):
+        return self._roles
+
+    def rowCount(self, parent=QtCore.QModelIndex()):
+        return 0 if parent.isValid() else len(self._rows)
+
+    def data(self, index, role=QtCore.Qt.DisplayRole):
+        """ Returns the value of the key matching `role` (or the whole dict for "element") for the row. """
+        if not index.isValid() or not 0 <= index.row() < len(self._rows):
+            return None
+        row = self._rows[index.row()]
+        if role == self._elementRole:
+            return row
+        key = self._roles.get(role)
+        return row.get(key.decode()) if key is not None else None
+
+    def __len__(self):
+        return len(self._rows)
+
+    def __iter__(self):
+        return iter(self._rows)
+
+    def __getitem__(self, index):
+        return self._rows[index]
+
+    def size(self):
+        return len(self._rows)
+
+    @QtCore.Slot(int, result="QVariant")
+    def at(self, index):
+        """ Returns the dict at `index`. """
+        return self._rows[index]
+
+    def getCount(self):
+        return len(self._rows)
+
+    def getRevision(self):
+        return self._revision
+
+    count = QtCore.Property(int, getCount, notify=countChanged)
+    revision = QtCore.Property(int, getRevision, notify=revisionChanged)
+
+    def _bump(self, countChanged):
+        """ Bumps the revision, and notifies the count if it changed. """
+        self._revision += 1
+        self.revisionChanged.emit()
+        if countChanged:
+            self.countChanged.emit()
+
+    def insert(self, index, rows):
+        """ Inserts the dicts `rows` at `index`. """
+        rows = list(rows)
+        if not 0 <= index <= len(self._rows):
+            raise IndexError("DataListModel.insert: index %s out of range" % index)
+        if not rows:
+            return
+        self.beginInsertRows(QtCore.QModelIndex(), index, index + len(rows) - 1)
+        self._rows[index:index] = rows
+        self.endInsertRows()
+        self._bump(True)
+
+    def removeAt(self, index, count=1):
+        """ Removes `count` rows starting at `index`. """
+        if count < 0 or index < 0 or index + count > len(self._rows):
+            raise IndexError("DataListModel.removeAt: range (%s, %s) out of range" % (index, count))
+        if count == 0:
+            return
+        self.beginRemoveRows(QtCore.QModelIndex(), index, index + count - 1)
+        del self._rows[index:index + count]
+        self.endRemoveRows()
+        self._bump(True)
+
+    def reset(self, rows):
+        """ Replaces all the rows by the dicts `rows`. """
+        rows = list(rows)
+        countChanged = len(rows) != len(self._rows)
+        self.beginResetModel()
+        self._rows = rows
+        self.endResetModel()
+        self._bump(countChanged)
+
+    def setRow(self, index, row):
+        """ Replaces the row at `index` by the dict `row`. """
+        if not 0 <= index < len(self._rows):
+            raise IndexError("DataListModel.setRow: index %s out of range" % index)
+        self._rows[index] = row
+        modelIndex = self.index(index)
+        self.dataChanged.emit(modelIndex, modelIndex)
+        self._bump(False)
+
+
 class QTypedObjectListModel(QObjectListModel):
     """ Typed QObjectListModel that exposes T properties as roles """
     # TODO: handle notify signal to emit dataChanged signal

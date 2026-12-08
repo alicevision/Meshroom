@@ -15,6 +15,7 @@ class Backend(Enum):
 
 DictModel = None
 ListModel = None
+DataListModel = None
 Slot = None
 Signal = None
 Property = None
@@ -25,13 +26,13 @@ JSValue = None
 
 
 def init(backend):
-    global DictModel, ListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
+    global DictModel, ListModel, DataListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
     if backend == Backend.PYSIDE:
         # PySide types
-        from .qt import DictModel, ListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
+        from .qt import DictModel, ListModel, DataListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
     elif backend == Backend.STANDALONE:
         # Core types
-        from .core import DictModel, ListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
+        from .core import DictModel, ListModel, DataListModel, Slot, Signal, Property, BaseObject, Variant, VariantList, JSValue
 
 
 def strtobool(val: str):

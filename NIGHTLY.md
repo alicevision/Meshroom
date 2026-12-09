@@ -16,6 +16,7 @@ Use it to try the latest features and fixes before they reach an official releas
 4. [System requirements](#system-requirements)
 5. [Reporting issues](#reporting-issues)
 6. [How the nightly is built](#how-the-nightly-is-built)
+7. [Release candidates](#release-candidates)
 
 ## Where to get it
 
@@ -118,3 +119,15 @@ This section is for maintainers. The nightly is built by [.github/workflows/nigh
 Each build ([.github/workflows/build-binary.yml](.github/workflows/build-binary.yml)) freezes Meshroom with cx_Freeze, using the Python interpreter shipped with the AliceVision nightly, then adds AliceVision and QtAliceVision to create the full archive. The release is only updated when both the Windows and Linux builds succeed.
 
 The workflow can also be run manually from the Actions tab. On a branch other than `develop`, it builds the archives (kept as workflow artifacts for one day) without publishing them, which is how to test changes to the build.
+
+## Release candidates
+
+This section is for maintainers. Every push to a release branch (`rc*`, `release/**`) builds the same four archives as the nightly and publishes them in a GitHub **pre-release** tagged `v<version>` (e.g. `v2026.1.0`), with [.github/workflows/release-candidate.yml](.github/workflows/release-candidate.yml). Each push replaces its archives and moves the tag to the built commit. The archives are named `Meshroom-<version>-YYYY.MM.DD-<short sha>-<os>[-full].<ext>`.
+
+On a release branch:
+* set `__version__` and `__version_status__ = VersionStatus.release` in [meshroom/__init__.py](meshroom/__init__.py): the workflow reads the version there and fails if the status is not `release`;
+* set `ALICEVISION_RELEASE` and `QTALICEVISION_RELEASE` at the top of `release-candidate.yml` to the AliceVision and QtAliceVision releases (or pre-releases) to bundle, instead of their nightlies. The workflow fails if the QtAliceVision release is not built against this AliceVision release (its notes list the AliceVision archives it is built against).
+
+To ship the release, untick "pre-release" on the `v<version>` release: a release published as final is never modified again, and later pushes to the branch build but fail to publish until the version is bumped. A manual run of the workflow on another branch only builds.
+
+The nightly and the release candidates share [.github/workflows/publish-prerelease.yml](.github/workflows/publish-prerelease.yml) and [.github/scripts/publish-prerelease.sh](.github/scripts/publish-prerelease.sh) to publish.

@@ -1,5 +1,5 @@
 # .github/workflows/build-pyside6-linux.yml
-# Reusable workflow – called by nightly.yml
+# Reusable workflow – called by nightly.yml and release-candidate.yml
 #
 # Builds PySide6 from source for the Linux binaries: the PyPI wheels crash on signal emission with the Python
 # interpreter of the AliceVision nightly bundle. PySide6 is built:
@@ -25,7 +25,7 @@ on:
   workflow_call:
     inputs:
       av_archive:
-        description: "AliceVision nightly archive for Linux (as listed in the Meshroom nightly notes), to find its deps docker image"
+        description: "AliceVision archive for Linux (as listed in the Meshroom release notes), to find its deps docker image"
         type: string
         required: true
     outputs:
@@ -63,8 +63,8 @@ jobs:
           sparse-checkout: .github
 
       # PySide6 version: the requirements.txt pin for Python >= 3.10 (the Python of the AliceVision bundle is 3.11).
-      # Deps image: the one AliceVision's build-linux.yml used at the commit of the nightly archive
-      # (AliceVision-nightly-<date>-<short sha>-linux.tar.gz).
+      # Deps image: the one AliceVision's build-linux.yml used at the commit of the archive
+      # (AliceVision-<nightly|version>-<date>-<short sha>-linux.tar.gz).
       - name: Resolve PySide6 version and deps image
         id: resolve
         env:
@@ -78,9 +78,9 @@ jobs:
             echo "::error title=Build PySide6::No 'PySide6==<version>; python_version >= \"3.10\"' line in requirements.txt"
             exit 1
           fi
-          AV_SHORT_SHA=$(sed -nE 's/^AliceVision-nightly-[0-9.]+-([0-9a-f]+)-linux\.tar\.gz$/\1/p' <<< "$AV_ARCHIVE")
+          AV_SHORT_SHA=$(sed -nE 's/^AliceVision-.+-[0-9.]+-([0-9a-f]+)-linux\.tar\.gz$/\1/p' <<< "$AV_ARCHIVE")
           if [ -z "$AV_SHORT_SHA" ]; then
-            echo "::error title=Build PySide6::Unexpected AliceVision nightly archive name: '${AV_ARCHIVE}'"
+            echo "::error title=Build PySide6::Unexpected AliceVision archive name: '${AV_ARCHIVE}'"
             exit 1
           fi
           AV_SHA=$(gh api "repos/alicevision/AliceVision/commits/${AV_SHORT_SHA}" --jq '.sha')

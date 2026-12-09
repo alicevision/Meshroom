@@ -1,14 +1,15 @@
 # .github/workflows/build-binary.yml
-# Reusable workflow – called by nightly.yml
+# Reusable workflow – called by nightly.yml and release-candidate.yml
 #
-# Freezes Meshroom (cx_Freeze) with the Python interpreter shipped in the AliceVision nightly bundle, so that
-# the binaries embed the same interpreter as AliceVision. Produces two archives with the same top-level folder:
+# Freezes Meshroom (cx_Freeze) with the Python interpreter shipped in the AliceVision bundle, so that the
+# binaries embed the same interpreter as AliceVision. AliceVision and QtAliceVision come from their nightlies,
+# or from the releases given by the caller (release candidate). Produces two archives with the same top-level folder:
 #  - Meshroom-<label>-<os>:      Meshroom only;
-#  - Meshroom-<label>-<os>-full: Meshroom with the AliceVision and QtAliceVision nightlies, in the standalone
+#  - Meshroom-<label>-<os>-full: Meshroom with AliceVision and QtAliceVision, in the standalone
 #                                layout of meshroom.setupEnvironment (aliceVision/, qtPlugins/, python/).
 # On Linux, PySide6 is the source build of build-pyside6-linux.yml, never the PyPI wheels (they crash on signal
 # emission with this interpreter).
-# Any error fails the job: the nightly release is then not updated (see the "release" job of nightly.yml).
+# Any error fails the job: the release is then not updated (see publish-prerelease.yml).
 
 name: Build binary
 
@@ -24,13 +25,23 @@ on:
         type: string
         required: true
       av_archive:
-        description: "AliceVision nightly archive for this platform, providing the Python interpreter (as listed in the Meshroom nightly notes)"
+        description: "AliceVision archive for this platform, providing the Python interpreter (as listed in the Meshroom release notes)"
         type: string
         required: true
+      av_release:
+        description: "Tag of the AliceVision release holding av_archive"
+        type: string
+        required: false
+        default: nightly
       qtav_archive:
-        description: "QtAliceVision nightly archive for this platform, bundled in the full archive (as listed in the Meshroom nightly notes)"
+        description: "QtAliceVision archive for this platform, bundled in the full archive (as listed in the Meshroom release notes)"
         type: string
         required: true
+      qtav_release:
+        description: "Tag of the QtAliceVision release holding qtav_archive"
+        type: string
+        required: false
+        default: nightly
       pyside6_cache_key:
         description: "Linux only (required there): cache key of the PySide6 wheels built from source (output of build-pyside6-linux.yml)"
         type: string
@@ -81,23 +92,24 @@ jobs:
             echo "exe_suffix="                                             >> "$GITHUB_OUTPUT"
           fi
 
-      # ── Python of the AliceVision nightly ────────────────────
-      # Download the exact archive listed in the Meshroom nightly notes (output of the nightly check). If the
-      # AliceVision nightly was republished meanwhile, the download fails and nothing is published: the next
-      # hourly check rebuilds against the new one.
-      - name: Fetch AliceVision nightly
+      # ── Python of the AliceVision bundle ─────────────────────
+      # Download the exact archive listed in the Meshroom release notes (output of the nightly or release candidate
+      # check). If the AliceVision release was republished meanwhile, the download fails and nothing is published:
+      # the next hourly nightly check (or the next push to the release branch) rebuilds against the new one.
+      - name: Fetch AliceVision ${{ inputs.av_release }}
         env:
           GH_TOKEN: ${{ github.token }}
           AV_ARCHIVE: ${{ inputs.av_archive }}
+          AV_RELEASE: ${{ inputs.av_release }}
         run: |
           set -euo pipefail
           if [ -z "$AV_ARCHIVE" ]; then
-            echo "::error title=Build binary::Unknown AliceVision nightly archive (could the nightly check read the AliceVision release?)"
+            echo "::error title=Build binary::Unknown AliceVision archive (could the check read the AliceVision ${AV_RELEASE} release?)"
             exit 1
           fi
           mkdir -p "$ALICEVISION_BUNDLE"
-          echo "Downloading: $AV_ARCHIVE"
-          gh release download nightly --repo alicevision/AliceVision --pattern "$AV_ARCHIVE" --dir ..
+          echo "Downloading: $AV_ARCHIVE (${AV_RELEASE})"
+          gh release download "$AV_RELEASE" --repo alicevision/AliceVision --pattern "$AV_ARCHIVE" --dir ..
           if [ "$RUNNER_OS" = "Windows" ]; then
             7z x -bd -y "../$AV_ARCHIVE" -o"$ALICEVISION_BUNDLE" > /dev/null
           else
@@ -105,22 +117,23 @@ jobs:
           fi
           rm "../$AV_ARCHIVE"
 
-      # QtAliceVision plugins of the full archive, downloaded the same way as the AliceVision nightly. The archive
+      # QtAliceVision plugins of the full archive, downloaded the same way as AliceVision. The archive
       # holds a single top-level folder (the QtAliceVision install), moved to QTALICEVISION_BUNDLE.
-      - name: Fetch QtAliceVision nightly
+      - name: Fetch QtAliceVision ${{ inputs.qtav_release }}
         env:
           GH_TOKEN: ${{ github.token }}
           QTAV_ARCHIVE: ${{ inputs.qtav_archive }}
+          QTAV_RELEASE: ${{ inputs.qtav_release }}
         run: |
           set -euo pipefail
           if [ -z "$QTAV_ARCHIVE" ]; then
-            echo "::error title=Build binary::Unknown QtAliceVision nightly archive (could the nightly check read the QtAliceVision release?)"
+            echo "::error title=Build binary::Unknown QtAliceVision archive (could the check read the QtAliceVision ${QTAV_RELEASE} release?)"
             exit 1
           fi
           EXTRACT_DIR="${QTALICEVISION_BUNDLE}_extract"
           mkdir -p "$EXTRACT_DIR"
-          echo "Downloading: $QTAV_ARCHIVE"
-          gh release download nightly --repo alicevision/QtAliceVision --pattern "$QTAV_ARCHIVE" --dir ..
+          echo "Downloading: $QTAV_ARCHIVE (${QTAV_RELEASE})"
+          gh release download "$QTAV_RELEASE" --repo alicevision/QtAliceVision --pattern "$QTAV_ARCHIVE" --dir ..
           if [ "$RUNNER_OS" = "Windows" ]; then
             7z x -bd -y "../$QTAV_ARCHIVE" -o"$EXTRACT_DIR" > /dev/null
           else
@@ -140,7 +153,7 @@ jobs:
             exit 1
           fi
 
-      # Venv on top of the interpreter shipped in the AliceVision nightly bundle, as in the AliceVision and
+      # Venv on top of the interpreter shipped in the AliceVision bundle, as in the AliceVision and
       # QtAliceVision CI: packages go to the venv only, the bundled interpreter stays untouched.
       - name: Setup Python
         run: |
@@ -157,7 +170,7 @@ jobs:
             VENV_DIR="${PYTHON_VENV}"
           fi
           if [ ! -f "$BUNDLE_PYTHON" ]; then
-            echo "::error title=Build binary::Python missing from the AliceVision nightly bundle ($BUNDLE_PYTHON)"
+            echo "::error title=Build binary::Python missing from the AliceVision bundle ($BUNDLE_PYTHON)"
             ls "$ALICEVISION_BUNDLE"
             exit 1
           fi
@@ -376,7 +389,7 @@ jobs:
           fi
 
       # ── Full archive ─────────────────────────────────────────
-      # Add the AliceVision and QtAliceVision nightlies to the frozen Meshroom folder (after the Meshroom-only
+      # Add AliceVision and QtAliceVision to the frozen Meshroom folder (after the Meshroom-only
       # archive is created), in the standalone layout of meshroom.setupEnvironment, without development files:
       #  - aliceVision/: the AliceVision bundle, except its Python interpreter;
       #  - python/:      the Python interpreter of the AliceVision bundle (copied: the venv is based on it);

@@ -1,0 +1,128 @@
+name: Release Candidate
+
+# Every update of a release branch builds the Meshroom archives, as the nightly does for develop, and publishes
+# them in the "v<version>" pre-release, the version being read from meshroom/__init__.py (which must have
+# __version_status__ = VersionStatus.release). The full archives bundle the AliceVision and QtAliceVision
+# releases below (not their nightlies): set both on each release branch. The QtAliceVision release must be
+# built against the AliceVision one (see .github/scripts/release-candidate-check.sh).
+# Once the Meshroom release is published as final (pre-release unticked), it is never updated again.
+
+on:
+  push:
+    branches:
+      - 'rc*'
+      - 'release/**'
+    # Skip jobs when only documentation files are changed
+    paths-ignore:
+      - '**.md'
+      - '**.rst'
+      - 'docs/**'
+  # Allow manual trigger from the Actions tab: on another branch, it only builds
+  workflow_dispatch:
+
+env:
+  # Tags of the AliceVision and QtAliceVision releases (or pre-releases) bundled in the full archives
+  ALICEVISION_RELEASE: v3.4.0
+  QTALICEVISION_RELEASE: v2026.1.0
+
+# Read-only by default: the build jobs run third-party code (actions, PyPI packages, docker image).
+# Only the "release" job gets write access (see its permissions).
+permissions:
+  contents: read
+
+# Queue (do not cancel) a run triggered while another one is running on the same branch: cancelling it could
+# leave the release half published.
+concurrency:
+  group: release-candidate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ────────────────────────────────────────────────────────────
+  # Read the version and resolve the AliceVision / QtAliceVision archives
+  # (see .github/scripts/release-candidate-check.sh)
+  # ────────────────────────────────────────────────────────────
+  check:
+    name: Check the release candidate
+    runs-on: ubuntu-latest
+    outputs:
+      av_release:   ${{ env.ALICEVISION_RELEASE }}
+      qtav_release: ${{ env.QTALICEVISION_RELEASE }}
+      version:      ${{ steps.check.outputs.version }}
+      build_label:  ${{ steps.check.outputs.build_label }}
+      short_sha:    ${{ steps.check.outputs.short_sha }}
+      av_linux:     ${{ steps.check.outputs.av_linux }}
+      av_windows:   ${{ steps.check.outputs.av_windows }}
+      qtav_linux:   ${{ steps.check.outputs.qtav_linux }}
+      qtav_windows: ${{ steps.check.outputs.qtav_windows }}
+
+    steps:
+      - name: Checkout scripts and version
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            .github/scripts
+            meshroom/__init__.py
+          sparse-checkout-cone-mode: false
+
+      - name: Read the version and the AliceVision / QtAliceVision releases
+        id: check
+        env:
+          GH_TOKEN:     ${{ github.token }}
+          AV_RELEASE:   ${{ env.ALICEVISION_RELEASE }}
+          QTAV_RELEASE: ${{ env.QTALICEVISION_RELEASE }}
+        run: bash .github/scripts/release-candidate-check.sh
+
+  build-windows:
+    name: Build Windows binary
+    needs: check
+    uses: ./.github/workflows/build-binary.yml
+    with:
+      os: windows-latest
+      build_label:  ${{ needs.check.outputs.build_label }}
+      av_archive:   ${{ needs.check.outputs.av_windows }}
+      av_release:   ${{ needs.check.outputs.av_release }}
+      qtav_archive: ${{ needs.check.outputs.qtav_windows }}
+      qtav_release: ${{ needs.check.outputs.qtav_release }}
+
+  build-pyside6-linux:
+    name: Build PySide6 (Linux)
+    needs: check
+    uses: ./.github/workflows/build-pyside6-linux.yml
+    with:
+      av_archive: ${{ needs.check.outputs.av_linux }}
+
+  build-linux:
+    name: Build Linux binary
+    needs: [check, build-pyside6-linux]
+    uses: ./.github/workflows/build-binary.yml
+    with:
+      os: ubuntu-22.04
+      build_label:  ${{ needs.check.outputs.build_label }}
+      av_archive:   ${{ needs.check.outputs.av_linux }}
+      av_release:   ${{ needs.check.outputs.av_release }}
+      qtav_archive: ${{ needs.check.outputs.qtav_linux }}
+      qtav_release: ${{ needs.check.outputs.qtav_release }}
+      pyside6_cache_key: ${{ needs.build-pyside6-linux.outputs.cache_key }}
+
+  # ────────────────────────────────────────────────────────────
+  # Update the "v<version>" pre-release, all-or-nothing (see .github/scripts/publish-prerelease.sh).
+  # Only from a release branch: a manual run on another branch builds but never publishes.
+  # ────────────────────────────────────────────────────────────
+  release:
+    name: Update the release candidate
+    needs: [check, build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/heads/rc') || startsWith(github.ref, 'refs/heads/release/')
+    permissions:
+      contents: write  # needed to create/edit the release, upload/delete assets and move its tag
+    uses: ./.github/workflows/publish-prerelease.yml
+    with:
+      tag: v${{ needs.check.outputs.version }}
+      title: Meshroom ${{ needs.check.outputs.version }} (pre-release ${{ needs.check.outputs.short_sha }})
+      warning: "**Automated pre-release build** from the `${{ github.ref_name }}` release branch. Not the final release."
+      dependencies: releases
+      build_label:  ${{ needs.check.outputs.build_label }}
+      short_sha:    ${{ needs.check.outputs.short_sha }}
+      av_linux:     ${{ needs.check.outputs.av_linux }}
+      av_windows:   ${{ needs.check.outputs.av_windows }}
+      qtav_linux:   ${{ needs.check.outputs.qtav_linux }}
+      qtav_windows: ${{ needs.check.outputs.qtav_windows }}

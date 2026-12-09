@@ -1,3 +1,5 @@
+import os
+
 from meshroom.core.graph import Graph
 
 
@@ -442,3 +444,11 @@ def test_createsCycle():
     assert graph.createsCycle(tA.output, tA.input)
     assert graph.createsCycle(tC.output, tA.input)
     assert not graph.createsCycle(tA.output, tC.input)
+
+
+def test_generateTempProjectFilepath(tmp_path):
+    from meshroom.core.graph import generateTempProjectFilepath
+    path = generateTempProjectFilepath(str(tmp_path), name="photogrammetry")
+    assert os.path.dirname(path) == str(tmp_path)
+    assert os.path.basename(path).startswith("photogrammetry_") and path.endswith(".mg")
+    assert os.path.basename(generateTempProjectFilepath(str(tmp_path))).startswith("meshroom_")

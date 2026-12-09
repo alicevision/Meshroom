@@ -966,10 +966,10 @@ class UIGraph(QObject):
             if node._chunksCreated:
                 continue
             if node.getGlobalStatus() in (Status.RUNNING, Status.SUBMITTED):
-                # TODO : save session ID in node
-                if node._nodeStatus.execMode == ExecMode.LOCAL:
+                # A local computation started by another Meshroom instance (or a crashed one) cannot be stopped from here
+                if node._nodeStatus.execMode == ExecMode.LOCAL and node._nodeStatus.submitterSessionUid == sessionUid:
                     computingLocally = True
-                elif node._nodeStatus.execMode == ExecMode.EXTERN:
+                else:
                     submitted = True
 
         if self._computingLocally != computingLocally or self._submitted != submitted:

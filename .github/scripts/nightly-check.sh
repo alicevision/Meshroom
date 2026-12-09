@@ -254,7 +254,7 @@ checkDependencies() {
 #  - the release is confirmed missing (HTTP 404) or lacks one of its archives: runs are queued (concurrency
 #    group), so this cannot be a publication in progress;
 #  - its notes do not list all its archives: the publication failed after uploading them (see
-#    nightly-publish.sh), e.g. notes of the previous build, or the placeholder notes of a first build.
+#    publish-prerelease.sh), e.g. notes of the previous build, or the placeholder notes of a first build.
 # Globals read: GITHUB_REPOSITORY.
 # Globals modified: LAST_BUILD (earliest upload date of the two Meshroom-only archives), LAST_SHA,
 #                   MESHROOM_NOTES (all empty when there is no complete previous nightly), REASON.

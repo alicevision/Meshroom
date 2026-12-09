@@ -45,7 +45,7 @@ RowLayout {
             width: slider.availableWidth
             height: slider.availableHeight
             blending: false
-            fragmentShader: "qrc:/shaders/AttributeItemDelegate.frag.qsb"
+            fragmentShader: "qrc:/shaders/HueGradient.frag.qsb"
         }
     }
 }

@@ -303,12 +303,11 @@ Page {
                     Repeater {
                         model: [
                             [
-                                { "image": "MPC.png", "url": "https://www.mpcvfx.com/", "name": "MPC - Moving Picture Company" },
+                                { "image": "logo_IRIT.png", "url": "https://www.irit.fr/en/departement/dep-hpc-simulation-optimization/reva-team", "name": "IRIT - Institut de Recherche en Informatique de Toulouse" },
                                 { "image": "MILL.png", "url": "https://www.themill.com/", "name": "The Mill" },
-                                { "image": "MIKROS.png", "url": "https://www.mikrosanimation.com/", "name": "Mikros Animation" }
+                                { "image": "logo_CNRS.png", "url": "https://www.cnrs.fr", "name": "CNRS - Centre National de la Recherche Scientifique" }
                             ],
                             [
-                                { "image": "logo_IRIT.png", "url": "https://www.irit.fr/en/departement/dep-hpc-simulation-optimization/reva-team", "name": "IRIT - Institut de Recherche en Informatique de Toulouse" },
                                 { "image": "logo_CTU.png", "url": "http://aag.ciirc.cvut.cz", "name": "CTU - Czech Technical University in Prague" },
                                 { "image": "logo_uio.png", "url": "https://www.mn.uio.no/ifi/english/about/organisation/dis", "name": "UiO - University of Oslo" },
                                 { "image": "logo_enpc.png", "url": "https://imagine-lab.enpc.fr", "name": "ENPC - Ecole des Ponts ParisTech" }

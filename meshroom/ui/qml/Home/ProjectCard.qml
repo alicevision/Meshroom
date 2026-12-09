@@ -32,6 +32,9 @@ Item {
     property int retryCount: 0
     property bool thumbnailBusy: false
 
+    property bool selected: false
+
+    signal selectRequested()
     signal openRequested()
     signal removeRequested()
 
@@ -148,8 +151,8 @@ Item {
         radius: 6
         color: mouseArea.containsMouse ? Qt.lighter(palette.button, 1.25) : palette.button
         // Text color at low opacity so that the hover border shows in both themes
-        border.color: root.loading ? palette.highlight : mouseArea.containsMouse ? Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.45) : palette.mid
-        border.width: root.loading ? 2 : 1
+        border.color: (root.loading || root.selected) ? palette.highlight : mouseArea.containsMouse ? Qt.rgba(palette.text.r, palette.text.g, palette.text.b, 0.45) : palette.mid
+        border.width: (root.loading || root.selected) ? 2 : 1
         opacity: root.fileExists ? 1.0 : 0.6
         clip: true
 
@@ -325,7 +328,7 @@ Item {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
-        cursorShape: root.fileExists ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: Qt.PointingHandCursor
 
         ToolTip.visible: containsMouse
         ToolTip.delay: 500
@@ -336,7 +339,10 @@ Item {
                 contextMenu.popup()
                 return
             }
-            if (root.fileExists)
+            root.selectRequested()
+        }
+        onDoubleClicked: function(mouse) {
+            if (mouse.button === Qt.LeftButton && root.fileExists)
                 root.openRequested()
         }
     }

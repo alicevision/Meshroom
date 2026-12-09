@@ -1881,7 +1881,8 @@ class Graph(BaseObject):
         #  * graph name if the basename of the graph file
         self.name = os.path.splitext(os.path.basename(filepath))[0]
         if self._hasExplicitCacheDir:
-            self.setExplicitCacheDir(self._relativeCacheDir)
+            # Set before the graph was saved: absolute only
+            self.setExplicitCacheDir(self._relativeCacheDir or self._absoluteCacheDir)
         else:
             self.setDefaultCacheDir()
         self.filepathChanged.emit()
@@ -1890,6 +1891,9 @@ class Graph(BaseObject):
         self._filepath = ""
         self._setTemplateFilepath("")
         self.name = ""
+        self._hasExplicitCacheDir = False
+        self._relativeCacheDir = ""
+        self._absoluteCacheDir = ""
         self.cacheDir = ""
         self.filepathChanged.emit()
 
@@ -2099,18 +2103,22 @@ class Graph(BaseObject):
         cacheDir = filepath.parent.absolute() / meshroom.core.cacheFolderName
         return str(cacheDir)
 
+    @Slot()
     def setDefaultCacheDir(self):
-        """ Set the cacheDir to the default path """
+        """ Set the cacheDir to the default path, next to the graph file (none until the graph is saved) """
         self._hasExplicitCacheDir = False
         self._relativeCacheDir = ""
         self._absoluteCacheDir = ""
-        self.cacheDir = self.defaultCacheDir
+        self.cacheDir = self.defaultCacheDir if self._filepath else ""
+        self.cacheDirChanged.emit()
 
+    @Slot(str)
     def setExplicitCacheDir(self, value: str):
         """
         Set the cache directory to a specific folder.
         When set this way, it will be serialized in the graph file
         and will take priority over the default location on load.
+        Before the graph is saved, the folder must be absolute: it is kept when the graph is saved.
         """
         if not value:
             logging.warning("Reset the cache directory")
@@ -2118,8 +2126,14 @@ class Graph(BaseObject):
             return
 
         if not self._filepath:
-            raise RuntimeError("Setting an explicit cache directory is only "
-                                "possible if the file is already saved.")
+            if not Path(value).is_absolute():
+                raise RuntimeError("The cache directory of a graph that is not saved must be absolute.")
+            self.cacheDir = value
+            self._absoluteCacheDir = str(Path(value))
+            self._relativeCacheDir = ""
+            self._hasExplicitCacheDir = True
+            self.cacheDirChanged.emit()
+            return
 
         if Path(value).is_absolute():
             absoluteCacheDir = value
@@ -2141,6 +2155,7 @@ class Graph(BaseObject):
         self._absoluteCacheDir = str(Path(absoluteCacheDir))
         self._relativeCacheDir = str(Path(relativeCacheDir))
         self._hasExplicitCacheDir = True
+        self.cacheDirChanged.emit()
 
     @property
     def fileDateVersion(self):
@@ -2175,6 +2190,8 @@ class Graph(BaseObject):
     fileDateVersion = Property(float, fileDateVersion.fget, fileDateVersion.fset, notify=filepathChanged)
     cacheDirChanged = Signal()
     cacheDir = Property(str, cacheDir.fget, cacheDir.fset, notify=cacheDirChanged)
+    # Whether the cache directory is set by the user, instead of next to the graph file
+    hasExplicitCacheDir = Property(bool, lambda self: self._hasExplicitCacheDir, notify=cacheDirChanged)
     updated = Signal()
     statusUpdated = Signal()
     canComputeLeavesChanged = Signal()

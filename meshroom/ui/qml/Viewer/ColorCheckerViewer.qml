@@ -5,7 +5,9 @@ Item {
 
     property url source: undefined
     property var json: null
-    property var viewpoint: null
+    /// Key and image path of the selected record: the color checkers of that view are shown
+    property string viewId: ""
+    property string imagePath: ""
     property real zoom: 1.0
 
     // Required for perspective transform
@@ -19,7 +21,8 @@ Item {
 
     Component.onCompleted: { readSourceFile() }
     onSourceChanged: { readSourceFile() }
-    onViewpointChanged: { loadCCheckers() }
+    onViewIdChanged: { loadCCheckers() }
+    onImagePathChanged: { loadCCheckers() }
     property var updatePane: null
 
     function getColors() {
@@ -57,16 +60,13 @@ Item {
             return
         }
 
-        var currentImagePath = (root.viewpoint && root.viewpoint.attribute && root.viewpoint.attribute.childAttribute("path"))
-                               ? root.viewpoint.attribute.childAttribute("path").value : null
-        var viewId = (root.viewpoint && root.viewpoint.attribute && root.viewpoint.attribute.childAttribute("viewId"))
-                     ? root.viewpoint.attribute.childAttribute("viewId").value : null
 
         for (var i = 0; i < root.json.checkers.length; i++) {
             // Only load ccheckers for the current view
             var checker = root.json.checkers[i]
-            if (checker.viewId === viewId ||
-                checker.imagePath === currentImagePath) {
+            // The record key is a str: compare the viewIds as str
+            if ((root.viewId !== "" && String(checker.viewId) === root.viewId) ||
+                (root.imagePath !== "" && checker.imagePath === root.imagePath)) {
                 var cpt = Qt.createComponent("ColorCheckerEntity.qml")
 
                 var obj = cpt.createObject(root, {

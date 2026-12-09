@@ -9,10 +9,10 @@ import Utils 1.0
 
 /**
  * The Sequence Player is a UI for manipulating
- * the currently selected (and displayed) viewpoint
- * in an ordered set of viewpoints (i.e. a sequence).
+ * the currently selected (and displayed) record of the Data Browser source
+ * in an ordered set of records (i.e. a sequence).
  *
- * The viewpoint manipulation process can be manual
+ * The record manipulation process can be manual
  * (for example by dragging a slider to change the current frame)
  * or automatic
  * (by playing the sequence, i.e. incrementing the current frame at a given time rate).
@@ -31,7 +31,7 @@ FloatingPane {
     property alias frameId: m.frame
     property var frameRange: { "min" : 0, "max" : 0 }
 
-    property int nbViewpoints: _currentScene ? _currentScene.viewpoints.count : 0
+    property int nbRecords: _currentScene ? _currentScene.records.count : 0
 
     Settings {
         id: settings_SequencePlayer
@@ -101,10 +101,6 @@ FloatingPane {
                 }
             }
         }
-
-        function onImageListChanged() {
-            nbViewpoints = Qt.binding(function() { return _currentScene ? _currentScene.viewpoints.count : 0 })
-        }
     }
 
     // In play mode
@@ -171,7 +167,7 @@ FloatingPane {
 
         MaterialToolButton {
             id: playButton
-            enabled: nbViewpoints > 0
+            enabled: nbRecords > 0
 
             checkable: true
             checked: false
@@ -194,7 +190,7 @@ FloatingPane {
     
         TimelineSlider {
             id: frameSlider
-            enabled: nbViewpoints > 0
+            enabled: nbRecords > 0
 
             Layout.fillWidth: true
 
@@ -207,7 +203,7 @@ FloatingPane {
             from: frameRange.min
             to: frameRange.max
 
-            cachedFrames: viewer && nbViewpoints > 0 ? viewer.cachedFrames : []
+            cachedFrames: viewer && nbRecords > 0 ? viewer.cachedFrames : []
 
             onValueChanged: {
                 m.frame = value

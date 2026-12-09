@@ -30,33 +30,6 @@ Page {
         return filter["statuses"].length === 0 || filter["statuses"].indexOf(project["info"]["status"]) >= 0
     }
 
-    // Bordered button with an icon and a label: "Empty project", "Open..."
-    component HomeButton: Button {
-        id: homeButton
-        property string iconText: ""
-        implicitHeight: 32
-        leftPadding: 12
-        rightPadding: 12
-        hoverEnabled: true
-        contentItem: RowLayout {
-            spacing: 6
-            Label {
-                font.family: MaterialIcons.fontFamily
-                text: homeButton.iconText
-                font.pixelSize: 15
-            }
-            Label {
-                text: homeButton.text
-                font.pixelSize: 13
-            }
-        }
-        background: Rectangle {
-            radius: 5
-            color: homeButton.hovered ? Qt.lighter(palette.button, 1.08) : palette.button
-            border.color: palette.mid
-        }
-    }
-
     // Title of a section, with a text after it (e.g. the number of items)
     component SectionTitle: RowLayout {
         property alias text: titleLabel.text

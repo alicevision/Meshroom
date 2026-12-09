@@ -6,6 +6,8 @@ import QtQuick.Layouts
 import MaterialIcons 2.2
 import Utils 1.0
 
+import "ProjectStatus.js" as ProjectStatus
+
 /**
  * Card of a recent project on the homepage: 4:3 thumbnail with the image count and computed nodes (on hover), status
  * and progress, then the project name and the pipeline it was created from with its modification date.
@@ -22,11 +24,9 @@ Item {
     readonly property var info: project["info"] || {}
     // The project file is read in a thread: its info is empty until then
     readonly property bool reading: project["reading"] === true
-    // FileStatus: MISSING is 0, ERROR is 2
-    readonly property bool fileExists: project["status"] !== 0
-    readonly property bool readable: project["status"] !== 2
-    // Computation status (projectInfo.ProjectStatus), "missing" or "unknown" for the files that cannot be read
-    readonly property string status: !fileExists ? "missing" : !readable ? "unknown" : (info["status"] || "unknown")
+    readonly property bool fileExists: ProjectStatus.fileExists(project)
+    readonly property bool readable: ProjectStatus.readable(project)
+    readonly property string status: ProjectStatus.status(project)
 
     property url source: project["thumbnail"] && fileExists ? Filepath.stringToUrl(project["thumbnail"]) : ""
     property int retryCount: 0
@@ -34,40 +34,6 @@ Item {
 
     signal openRequested()
     signal removeRequested()
-
-    readonly property var statusLabels: {
-        "notComputed": "Not computed",
-        "partial": "Partially computed",
-        "computed": "Computed",
-        "scheduled": "Scheduled",
-        "running": "Running",
-        "failed": "Failed",
-        "unknown": "Unreadable file",
-        "missing": "File missing"
-    }
-
-    // Status shown on the thumbnail, with the progress of a running computation
-    function statusText() {
-        if (status === "running")
-            return (info["onFarm"] ? "On farm" : "Running") + " · " + Math.floor(info["progress"] * 100) + "%"
-        if (status === "scheduled" && info["onFarm"])
-            return "Scheduled · Farm"
-        return statusLabels[status]
-    }
-
-    // Modification date: "Today, 10:42", "Yesterday", "Oct 14" or "Oct 14, 2025"
-    function dateText(ms) {
-        if (!ms)
-            return ""
-        const date = new Date(ms)
-        const today = new Date()
-        const days = Math.round((new Date(today.toDateString()) - new Date(date.toDateString())) / 86400000)
-        if (days === 0)
-            return "Today, " + Qt.formatTime(date, "hh:mm")
-        if (days === 1)
-            return "Yesterday"
-        return Qt.formatDate(date, date.getFullYear() === today.getFullYear() ? "MMM d" : "MMM d, yyyy")
-    }
 
     // Text shown instead of the thumbnail when there is none
     function placeholderText() {
@@ -287,7 +253,7 @@ Item {
                 dotColor: Colors.projectStatusColors[root.status]
                 dotHalf: root.status === "partial"
                 dotPulse: root.status === "running"
-                text: root.statusText()
+                text: ProjectStatus.text(root.project)
             }
 
             // Bottom edge: progress of a running computation
@@ -336,7 +302,7 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: [root.project["pipeline"], root.dateText(root.info["modified"])].filter(Boolean).join(" · ")
+                    text: [root.project["pipeline"], ProjectStatus.dateText(root.info["modified"])].filter(Boolean).join(" · ")
                     font.pixelSize: 12
                     opacity: 0.6
                     elide: Text.ElideRight

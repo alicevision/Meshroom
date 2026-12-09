@@ -13,10 +13,11 @@ import "../GraphEditor/AttributeControls" as AttributeControls
 /**
  * Side panel of the project selected on the homepage: name, pipeline and path, status, results (thumbnail and the
  * outputs that can be shown in the viewers), graph inputs (the images of each input node, the files read by the first
- * nodes and the GraphInput attributes) and graph outputs.
+ * nodes and the GraphInput attributes), graph outputs and the actions to compute it.
  * The project file is shown as read by MeshroomApp.recentProjects until its graph is loaded in the current scene
- * (`graphLoaded`): its inputs can then be edited, and it can be saved under another name.
- * A new project created from a pipeline template has no file yet (empty "path"): it is named in the panel.
+ * (`graphLoaded`): its inputs can then be edited, and it can be computed or saved under another name.
+ * A new project created from a pipeline template has no file yet (empty "path"): it is named in the panel, and saved
+ * in the temporary folder when computed.
  * Resizable from its left edge.
  */
 
@@ -52,6 +53,8 @@ Rectangle {
     readonly property int imageCount: graphLoaded ? imageNodes.reduce((total, node) => total + node.attribute("viewpoints").value.count, 0)
                                                   : (info["imageFolders"] || []).reduce((total, folder) => total + folder["count"], 0)
     readonly property bool emptyGraph: graph ? graph.nodes.count === 0 : info["totalNodes"] === 0
+    // The counts of the project file still match the loaded graph: its inputs were not edited since
+    readonly property bool infoUpToDate: !graphLoaded || _currentScene.undoStack.clean
     readonly property string thumbnail: fileExists && project["thumbnail"] ? project["thumbnail"] : ""
 
     // Colors derived from the panel background, to follow the palette
@@ -75,6 +78,8 @@ Rectangle {
     signal savedAs(string path)
     // Show `attribute` (a result of the loaded project) in the viewers of the graph editor
     signal resultOpenRequested(var attribute)
+    // Open the loaded project in the graph editor and compute it there: saved before in the temporary folder if new
+    signal computeRequested()
 
     // Called once the project is saved with the Save As dialog
     property var _saveAsCallback: undefined
@@ -168,6 +173,24 @@ Rectangle {
         return total ? total + (total === 1 ? " node ready to compute" : " nodes ready to compute") : "Ready to compute"
     }
 
+    // Why Compute is disabled, or what it will do: [text, ok]
+    function readiness() {
+        if (emptyGraph)
+            return ["Add nodes in the Graph Editor first", false]
+        if (imageNodes.length > 0 && imageCount === 0)
+            return ["Add input images to compute", false]
+        return ["Ready to compute", true]
+    }
+
+    function computeLabel() {
+        // The counts read from the project file are outdated once its inputs are edited
+        if (infoUpToDate && status === "failed" && info["failedNode"])
+            return "Resume from " + info["failedNode"]
+        if (infoUpToDate && status === "partial")
+            return "Compute remaining " + (info["totalNodes"] - info["computedNodes"]) + " nodes"
+        return "Compute"
+    }
+
     // Value of a graph output: the path of a connected output is evaluated on its source node
     function outputValue(attribute) {
         const source = attribute.inputRootLink || attribute
@@ -186,6 +209,26 @@ Rectangle {
         if (name && saveAsDialog.folder.toString())
             saveAsDialog.currentFile = saveAsDialog.folder + "/" + (name.endsWith(".mg") ? name : name + ".mg")
         saveAsDialog.open()
+    }
+
+    function compute() {
+        if (root.isNew) {
+            _currentScene.saveAsTemp(root.newProjectName)
+            root.savedAs(_currentScene.graph.filepath)
+        }
+        root.computeRequested()
+    }
+
+    // Submit the loaded project to the farm with `submitter`: the farm may not reach the temporary folder, an unsaved
+    // project is saved by the user first
+    function submit(submitter) {
+        if (root.unsaved) {
+            root.promptSaveAs(function() { root.submit(submitter) })
+            return
+        }
+        MeshroomApp.setDefaultSubmitter(submitter)
+        _currentScene.submit()
+        MeshroomApp.recentProjects.refresh()
     }
 
     // Uppercase title of a section of the panel, with an optional text on the right
@@ -1121,18 +1164,83 @@ Rectangle {
 
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: root.lineColor; opacity: 0.6 }
 
-        // Footer: open in the graph editor
-        RowLayout {
+        // Footer: compute in the graph editor, submit to the farm, open in the graph editor; what Compute needs under them
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.margins: 16
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            HomeButton {
-                enabled: root.fileExists
-                implicitHeight: 36
-                iconText: MaterialIcons.account_tree
-                text: root.isNew ? "Open pipeline" : "Open project"
-                onClicked: root.openRequested()
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                HomeButton {
+                    visible: root.graphLoaded
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    // Not while it is computed on the farm or by another Meshroom
+                    enabled: !_currentScene.computing && !_currentScene.buildingIntrinsics && root.readiness()[1]
+                    highlighted: true
+                    iconText: MaterialIcons.play_arrow
+                    text: root.computeLabel()
+                    onClicked: root.compute()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "Open the project and compute it on this machine"
+                }
+                HomeButton {
+                    id: submitButton
+                    readonly property var submitters: MeshroomApp.submittersListModel
+                    visible: root.graphLoaded && submitters.length > 0
+                    implicitHeight: 36
+                    enabled: !_currentScene.computing && !_currentScene.buildingIntrinsics && root.readiness()[1]
+                    iconText: MaterialIcons.upload
+                    text: "Submit"
+                    // One submitter: submitted directly, several: picked in a menu
+                    onClicked: {
+                        if (submitters.length === 1)
+                            root.submit(submitters[0]["name"])
+                        else
+                            submitMenu.popup(submitButton, 0, submitButton.height)
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: submitters.length === 1 ? "Submit to " + submitters[0]["name"] : "Submit to a render farm"
+                    Menu {
+                        id: submitMenu
+                        Repeater {
+                            model: submitButton.submitters
+                            delegate: MenuItem {
+                                text: modelData["name"]
+                                font.bold: modelData["isDefault"]
+                                onTriggered: root.submit(modelData["name"])
+                            }
+                        }
+                    }
+                }
+                HomeButton {
+                    enabled: root.fileExists
+                    implicitHeight: 36
+                    iconText: MaterialIcons.account_tree
+                    text: root.isNew ? "Open pipeline" : "Open project"
+                    onClicked: root.openRequested()
+                }
+            }
+            RowLayout {
+                visible: root.graphLoaded && !_currentScene.computing
+                spacing: 6
+                Label {
+                    font.family: MaterialIcons.fontFamily
+                    text: root.readiness()[1] ? MaterialIcons.check_circle_outline : MaterialIcons.error_outline
+                    font.pixelSize: 14
+                    color: root.readiness()[1] ? Colors.projectStatusColors["computed"] : Colors.projectStatusColors["running"]
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: root.readiness()[0]
+                    font.pixelSize: 12
+                    opacity: 0.8
+                    wrapMode: Text.WordWrap
+                }
             }
         }
     }

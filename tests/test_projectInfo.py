@@ -271,3 +271,9 @@ def test_recentProjectsRefresh(tmp_path, recentProjects, monkeypatch):
     recentProjects.refresh()
     DeferredThread.started.pop()()
     assert reads == [otherPath, computedPath, otherPath]
+
+
+def test_isTemporaryProject(tmp_path, monkeypatch):
+    monkeypatch.setenv("MESHROOM_TEMP_PATH", str(tmp_path))
+    assert projectInfo.isTemporaryProject(os.path.join(tmp_path, "project.mg"))
+    assert not projectInfo.isTemporaryProject(os.path.join(tmp_path, "sub", "project.mg"))

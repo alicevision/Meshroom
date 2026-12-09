@@ -37,7 +37,7 @@ Page {
     readonly property var selectedProject: MeshroomApp.recentProjects.projects.find(p => p["path"] === selectedPath)
     // Path of the pipeline template whose new project is shown in the side panel, "" when none
     property string selectedTemplate: ""
-    // Called with the graph editor page once the project of the side panel is opened in it (show a result)
+    // Called with the graph editor page once the project of the side panel is opened in it (show a result, compute)
     property var afterOpen: null
     // Template of the new project in the current scene, "" when none
     property string loadedTemplate: ""
@@ -783,6 +783,7 @@ Page {
             onResultOpenRequested: function(attribute) {
                 root.openPanelProject(function(application) { application.viewAttributeInViewer(attribute) })
             }
+            onComputeRequested: root.openPanelProject(function() { _currentScene.execute() })
             onRemoveRequested: MeshroomApp.removeRecentProjectFile(project["path"])
             onCloseRequested: {
                 root.selectedPath = ""

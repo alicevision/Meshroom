@@ -244,6 +244,16 @@ Item {
                 }
             }
 
+            // Top right: computed in the temporary folder, not saved by the user yet
+            Badge {
+                visible: root.project["temporary"] === true && root.fileExists
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 8
+                iconText: MaterialIcons.save
+                text: "Unsaved"
+            }
+
             // Bottom left: status
             Badge {
                 visible: !root.reading

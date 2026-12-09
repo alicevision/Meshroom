@@ -152,6 +152,23 @@ def projectStatus(filepath: str, header: dict, graph: dict, isComputable: Callab
     }
 
 
+def graphIOAttributes(graph: dict, nodeType: str, anySetName: str) -> List[dict]:
+    """ Return the attributes exposed by the first node of type `nodeType` (GraphInput or GraphOutput) in `graph`,
+    as serialized in the children of its `anySetName` AnySet: [{"name", "label", "type", "value"}].
+    The value of a connected attribute is its link (e.g. "{Meshing_1.output}").
+    """
+    for node in graph.values():
+        if node.get("nodeType") != nodeType or not isinstance(node.get("inputs"), dict):
+            continue
+        anySet = node["inputs"].get(anySetName)
+        children = anySet.get("children") if isinstance(anySet, dict) else None
+        if not isinstance(children, list):
+            return []
+        return [{"name": c.get("name", ""), "label": c.get("label") or c.get("name", ""), "type": c.get("type", ""),
+                 "value": c.get("value")} for c in children if isinstance(c, dict)]
+    return []
+
+
 def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isComputableNodeType) -> Optional[Dict]:
     """ Return the summary of the project at `filepath` shown on the homepage, read as JSON without building its graph.
 
@@ -160,8 +177,10 @@ def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isCompu
         isComputable: returns whether a node type is computed (see `projectStatus`).
 
     Returns:
-        dict: {"sourceTemplate": {"name", "plugin"} or None, "imageCount": int, "thumbnail": path of the first
-               image or "", "modified": modification time in ms since epoch} and the `projectStatus` keys;
+        dict: {"sourceTemplate": {"name", "plugin"} or None, "imageCount": int, "imageFolders": [{"path", "count"}]
+               the folders of the images in order of appearance, "thumbnail": path of the first image or "",
+               "modified": modification time in ms since epoch, "graphInputs" / "graphOutputs": the
+               `graphIOAttributes` of the GraphInput / GraphOutput node} and the `projectStatus` keys;
                None if the file cannot be read.
     """
     try:
@@ -184,6 +203,8 @@ def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isCompu
     if isinstance(sourceTemplate, dict) and isinstance(sourceTemplate.get("name"), str) and sourceTemplate["name"]:
         info["sourceTemplate"] = sourceTemplate
     graph = {name: data for name, data in graph.items() if isinstance(data, dict)}
+    # Number of images by folder, in order of appearance
+    folders = {}
     # Images are listed in the "viewpoints" of the input nodes (CameraInit or alike)
     for node in graph.values():
         inputs = node.get("inputs")
@@ -191,9 +212,16 @@ def readProjectInfo(filepath: str, isComputable: Callable[[str], bool] = isCompu
         if not isinstance(viewpoints, list):
             continue
         info["imageCount"] += len(viewpoints)
-        firstPath = viewpoints[0].get("path") if viewpoints and isinstance(viewpoints[0], dict) else None
-        if isinstance(firstPath, str) and not info["thumbnail"]:
-            info["thumbnail"] = firstPath
+        for viewpoint in viewpoints:
+            path = viewpoint.get("path") if isinstance(viewpoint, dict) else None
+            if isinstance(path, str) and path:
+                folder = os.path.dirname(path)
+                folders[folder] = folders.get(folder, 0) + 1
+                if not info["thumbnail"]:
+                    info["thumbnail"] = path
+    info["imageFolders"] = [{"path": path, "count": count} for path, count in folders.items()]
+    info["graphInputs"] = graphIOAttributes(graph, "GraphInput", "ins")
+    info["graphOutputs"] = graphIOAttributes(graph, "GraphOutput", "outs")
     info.update(projectStatus(filepath, header, graph, isComputable))
     return info
 

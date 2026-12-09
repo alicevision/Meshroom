@@ -51,6 +51,21 @@ def test_readProjectInfo(tmp_path):
     assert info["status"] == ProjectStatus.NOT_COMPUTED
     # The backdrop is not computed
     assert (info["computedNodes"], info["totalNodes"]) == (0, 2)
+    assert info["imageFolders"] == [{"path": "/img", "count": 2}]
+    assert info["graphInputs"] == info["graphOutputs"] == []
+
+
+def test_projectInfoGraphIO(tmp_path):
+    graph = dict(GRAPH)
+    graph["GraphInput_1"] = {"nodeType": "GraphInput", "inputs": {"ins": {"expanded": True, "children": [
+        {"name": "scale", "label": "Scale", "type": "FloatParam", "value": 2.0}, "invalid"]}}}
+    graph["GraphOutput_1"] = {"nodeType": "GraphOutput", "inputs": {"outs": {"children": [
+        {"name": "output", "type": "File", "value": "{FeatureExtraction_1.output}"}]}}}
+    info = readProjectInfo(writeProject(tmp_path, graph))
+    assert info["graphInputs"] == [{"name": "scale", "label": "Scale", "type": "FloatParam", "value": 2.0}]
+    # The label defaults to the name
+    assert info["graphOutputs"] == [{"name": "output", "label": "output", "type": "File",
+                                     "value": "{FeatureExtraction_1.output}"}]
 
 
 def test_projectInfoStatuses(tmp_path):

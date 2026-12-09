@@ -24,7 +24,6 @@ FloatingPane {
     property var sortedViewIds: []
     property var viewer: null
     property bool isOutputSequence: false
-    readonly property alias sync3DSelected: m.sync3DSelected
     readonly property alias syncFeaturesSelected: m.syncFeaturesSelected
     property bool loading: fetchButton.checked || m.playing
     property alias settings_SequencePlayer: settings_SequencePlayer
@@ -46,9 +45,6 @@ FloatingPane {
                 _currentScene.selectedViewId = sortedViewIds[m.frame]
             } else {
                 _currentScene.pickedViewId = sortedViewIds[m.frame]
-                if (m.sync3DSelected) {
-                    _currentScene.updateSelectedViewpoint(_currentScene.pickedViewId)
-                }
             }
         }
     }
@@ -72,7 +68,6 @@ FloatingPane {
 
         property int frame: frameRange.min
         property bool syncFeaturesSelected: true
-        property bool sync3DSelected: true
         property bool playing: false
         property bool repeat: false
         property real fps: 24
@@ -301,20 +296,6 @@ FloatingPane {
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 100
                             }
-
-                            CheckBox {
-                                id: sync3DCheckBox
-                                text: "Sync 3D Viewer"
-                                checkable: true
-                                checked: m.sync3DSelected
-                                onCheckedChanged: {
-                                    m.sync3DSelected = checked
-                                }
-
-                                ToolTip.text: "The 3D Viewer will be updated at the same time as the Sequence Player."
-                                ToolTip.visible: hovered
-                                ToolTip.delay: 100
-                            }
                         }
 
                         Column {
@@ -328,7 +309,7 @@ FloatingPane {
 
                             // max cache memory limit
                             Row {
-                                height: sync3DCheckBox.height
+                                height: syncFeaturePointsCheckBox.height
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: "Max Cache Memory: "
@@ -351,7 +332,7 @@ FloatingPane {
                             }
 
                             Text {
-                                height: sync3DCheckBox.height
+                                height: syncFeaturePointsCheckBox.height
                                 verticalAlignment: Text.AlignVCenter
                                 text: {
                                     if (viewer && viewer.ramInfo != undefined)
@@ -362,7 +343,7 @@ FloatingPane {
                             }
 
                             Text {
-                                height: sync3DCheckBox.height
+                                height: syncFeaturePointsCheckBox.height
                                 verticalAlignment: Text.AlignVCenter
                                 text: {
                                     // number of cached frames is the difference between the first and last frame of all intervals in the cache

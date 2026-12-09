@@ -32,7 +32,6 @@ FocusScope {
     property bool enable8bitViewer: enable8bitViewerAction.checked
     property bool enableSequencePlayer: enableSequencePlayerAction.checked
 
-    readonly property alias sync3DSelected: sequencePlayer.sync3DSelected
     property var sequence: []
     property alias currentFrame: sequencePlayer.frameId
     property alias frameRange: sequencePlayer.frameRange

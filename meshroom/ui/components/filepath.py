@@ -108,23 +108,6 @@ class FilepathHelper(QObject):
         """ Returns the file size in MB. """
         return QFileInfo(self.asStr(path)).size() / (1024*1024)
 
-    @Slot(str, QObject, result=str)
-    def resolve(self, path, vp):
-        # Resolve dynamic path that depends on viewpoint
-        from meshroom.core import fileUtils
-
-        if vp is None:
-            replacements = FilepathHelper.getFilenamesFromFolder(FilepathHelper,
-                                                                 FilepathHelper.dirname(FilepathHelper, path),
-                                                                 FilepathHelper.extension(FilepathHelper, path))
-            resolved = [path for i in range(len(replacements))]
-            for key in replacements:
-                for i in range(len(resolved)):
-                    resolved[i] = resolved[i].replace("<FRAMEID>", replacements[i])
-            return resolved
-
-        return fileUtils.resolvePath(vp, path)
-
     @Slot(str, "QVariant", str, result=str)
     def resolveRecord(self, template, record, imageField):
         """ Resolve the tags of `template` with the fields of `record` (see fileUtils.resolveRecordPath).

@@ -31,19 +31,6 @@ def getFileElements(inputFilePath: str):
     return fileElements
 
 
-def getViewElements(vp):
-
-    vpPath = vp.childAttribute("path").value
-
-    viewElements = getFileElements(vpPath)
-
-    viewElements["<VIEW_ID>"] = str(vp.childAttribute("viewId").value)
-    viewElements["<INTRINSIC_ID>"] = str(vp.childAttribute("intrinsicId").value)
-    viewElements["<POSE_ID>"] = str(vp.childAttribute("poseId").value)
-
-    return viewElements
-
-
 def replacePatterns(input, pattern, replacements):
     # Use all substrings of "input" matching the regex "pattern" as a key to substitute themselves by their value in the dictionary "replacements".
     # If "replacements" does not contain the key, the key is removed from "input" to build the resolved string.
@@ -83,13 +70,3 @@ def resolveRecordPath(template: str, record: dict, imageField=None) -> str:
         replacements.update(getFileElements(str(imagePath)))
     return replacePatterns(template, compiled_element, replacements)
 
-def resolvePath(input, outputTemplate: str) -> str:
-
-    if isinstance(input, str):
-        replacements = getFileElements(input)
-    else:
-        replacements = getViewElements(input)
-
-    resolved = replacePatterns(outputTemplate, compiled_element, replacements)
-
-    return resolved

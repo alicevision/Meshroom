@@ -1,13 +1,12 @@
 import json
 import logging
-import math
 import os
 from multiprocessing.pool import ThreadPool
 from threading import Thread
 from typing import Callable, Optional
 
-from PySide6.QtCore import QObject, Slot, Property, Signal, QUrl, QSizeF, QPoint
-from PySide6.QtGui import QMatrix4x4, QMatrix3x3, QQuaternion, QVector3D, QVector2D
+from PySide6.QtCore import QObject, Slot, Property, Signal, QUrl, QPoint
+from PySide6.QtGui import QVector3D
 
 import meshroom.core
 import meshroom.common
@@ -25,8 +24,6 @@ from meshroom.ui import commands
 from meshroom.ui.dataBrowserModel import DataBrowser
 from meshroom.ui.graph import UIGraph
 from meshroom.ui.utils import makeProperty
-from meshroom.ui.viewpointLookup import ViewpointLookup
-from meshroom.ui.components.filepath import FilepathHelper
 
 
 class Message(QObject):
@@ -41,269 +38,6 @@ class Message(QObject):
     title = Property(str, lambda self: self._title, constant=True)
     text = Property(str, lambda self: self._text, constant=True)
     detailedText = Property(str, lambda self: self._detailedText, constant=True)
-
-
-class ViewpointWrapper(QObject):
-    """
-    ViewpointWrapper is a high-level object that wraps an input image in the context of a Scene.
-    It exposes the attributes of the image and its corresponding camera when reconstructed.
-    """
-
-    initialParamsChanged = Signal()
-    sfmParamsChanged = Signal()
-    undistortedImageParamsChanged = Signal()
-    internalChanged = Signal()
-    principalPointCorrectedChanged = Signal()
-    uvCenterOffsetChanged = Signal()
-
-    def __init__(self, viewpointAttribute, scene):
-        """
-        Viewpoint constructor
-
-        Args:
-            viewpointAttribute (GroupAttribute): viewpoint attribute
-            scene (Scene): owner scene of this Viewpoint
-        """
-        super().__init__(parent=scene)
-        self._viewpoint = viewpointAttribute
-        self._scene = scene
-
-        # CameraInit
-        self._initialIntrinsics = None
-        # StructureFromMotion
-        self._T = None  # translation
-        self._R = None  # rotation
-        self._solvedIntrinsics = {}
-        self._reconstructed = False
-        # PrepareDenseScene
-        self._undistortedImagePath = ''
-        self._activeNode_PrepareDenseScene = self._scene.activeNodes.get("PrepareDenseScene")
-        self._activeNode_ExportAnimatedCamera = self._scene.activeNodes.get("ExportAnimatedCamera")
-        self._activeNode_ExportImages = self._scene.activeNodes.get("ExportImages")
-        self._principalPointCorrected = False
-        self.principalPointCorrectedChanged.connect(self.uvCenterOffsetChanged)
-        self.sfmParamsChanged.connect(self.uvCenterOffsetChanged)
-
-        # update internally cached variables
-        self._updateInitialParams()
-        self._updateSfMParams()
-        self._updateUndistortedImageParams()
-
-        # trigger internal members updates when scene members changes
-        self._scene.cameraInitChanged.connect(self._updateInitialParams)
-        self._scene.sfmReportChanged.connect(self._updateSfMParams)
-        if self._activeNode_PrepareDenseScene:
-            self._activeNode_PrepareDenseScene.nodeChanged.connect(self._updateUndistortedImageParams)
-        if self._activeNode_ExportAnimatedCamera:
-            self._activeNode_ExportAnimatedCamera.nodeChanged.connect(self._updateUndistortedImageParams)
-        if self._activeNode_ExportImages:
-            self._activeNode_ExportImages.nodeChanged.connect(self._updateUndistortedImageParams)
-
-    def _updateInitialParams(self):
-        """ Update internal members depending on CameraInit. """
-        if not self._scene.cameraInit:
-            self._initialIntrinsics = None
-            self._metadata = {}
-        else:
-            self._initialIntrinsics = self._scene.getIntrinsic(self._viewpoint)
-            try:
-                # When the viewpoint attribute has already been deleted, metadata.value becomes a PySide property (whereas a string is expected)
-                self._metadata = json.loads(self._viewpoint.metadata.value) if isinstance(self._viewpoint.metadata.value, str) and self._viewpoint.metadata.value else None
-            except Exception as exc:
-                logging.warning(f"Failed to parse Viewpoint metadata: '{exc}', '{str(self._viewpoint.metadata.value)}'")
-                self._metadata = {}
-            if not self._metadata:
-                self._metadata = {}
-        self.initialParamsChanged.emit()
-
-    def _updateSfMParams(self):
-        """ Update internal members depending on StructureFromMotion. """
-        if not self._scene.sfm:
-            self._T = None
-            self._R = None
-            self._solvedIntrinsics = {}
-            self._reconstructed = False
-        else:
-            self._solvedIntrinsics = self._scene.getSolvedIntrinsics(self._viewpoint)
-            self._R, self._T = self._scene.getPoseRT(self._viewpoint)
-            self._reconstructed = self._R is not None
-        self.sfmParamsChanged.emit()
-
-    def _updateUndistortedImageParams(self):
-        """ Update internal members depending on PrepareDenseScene or ExportAnimatedCamera. """
-        # undistorted image path
-        try:
-            if self._activeNode_ExportAnimatedCamera and self._activeNode_ExportAnimatedCamera.node:
-                self._undistortedImagePath = FilepathHelper.resolve(FilepathHelper, self._activeNode_ExportAnimatedCamera.node.outputImages.value, self._viewpoint)
-                self._principalPointCorrected = self._activeNode_ExportAnimatedCamera.node.correctPrincipalPoint.value
-            elif self._activeNode_PrepareDenseScene and self._activeNode_PrepareDenseScene.node:
-                self._undistortedImagePath = FilepathHelper.resolve(FilepathHelper, self._activeNode_PrepareDenseScene.node.undistorted.value, self._viewpoint)
-                self._principalPointCorrected = False
-            elif self._activeNode_ExportImages and self._activeNode_ExportImages.node:
-                self._undistortedImagePath = FilepathHelper.resolve(FilepathHelper, self._activeNode_ExportImages.node.undistorted.value, self._viewpoint)
-                self._principalPointCorrected = False
-            else:
-                self._undistortedImagePath = ''
-                self._principalPointCorrected = False
-        except Exception:
-            self._undistortedImagePath = ''
-            self._principalPointCorrected = False
-            logging.warning("Failed to retrieve undistorted images path.")
-        self.undistortedImageParamsChanged.emit()
-        self.principalPointCorrectedChanged.emit()
-
-    # Get the underlying Viewpoint attribute wrapped by this Viewpoint.
-    attribute = Property(QObject, lambda self: self._viewpoint, constant=True)
-
-    @Property(type="QVariant", notify=initialParamsChanged)
-    def initialIntrinsics(self):
-        """ Get viewpoint's initial intrinsics. """
-        return self._initialIntrinsics
-
-    @Property(type="QVariant", notify=initialParamsChanged)
-    def metadata(self):
-        """ Get image metadata. """
-        return self._metadata
-
-    @Property(type=QSizeF, notify=initialParamsChanged)
-    def imageSize(self):
-        """ Get image size (width as the largest dimension). """
-        if not self._initialIntrinsics:
-            return QSizeF(0, 0)
-        return QSizeF(self._initialIntrinsics.width.value, self._initialIntrinsics.height.value)
-
-    @Property(type=int, notify=initialParamsChanged)
-    def orientation(self):
-        """ Get image orientation based on its metadata. """
-        return int(self.metadata.get("Orientation", 1))
-
-    @Property(type=QSizeF, notify=initialParamsChanged)
-    def orientedImageSize(self):
-        """ Get image size taking into account its orientation. """
-        if self.orientation in (5, 6, 7, 8):
-            return QSizeF(self.imageSize.height(), self.imageSize.width())
-        else:
-            return self.imageSize
-
-    @Property(type=bool, notify=sfmParamsChanged)
-    def isReconstructed(self):
-        """ Return whether this viewpoint corresponds to a reconstructed camera. """
-        return self._reconstructed
-
-    @Property(type="QVariant", notify=sfmParamsChanged)
-    def solvedIntrinsics(self):
-        return self._solvedIntrinsics
-
-    @Property(type=QVector3D, notify=sfmParamsChanged)
-    def translation(self):
-        """ Get the camera translation as a 3D vector. """
-        if self._T is None:
-            return QVector3D()
-        return QVector3D(self._T[0], -self._T[1], -self._T[2])
-
-    @Property(type=QQuaternion, notify=sfmParamsChanged)
-    def rotation(self):
-        """ Get the camera rotation as a quaternion. """
-        if self._R is None:
-            return QQuaternion()
-
-        rot = QMatrix3x3([
-            self._R[0], -self._R[1], -self._R[2],
-            -self._R[3], self._R[4], self._R[5],
-            -self._R[6], self._R[7], self._R[8]]
-        )
-
-        return QQuaternion.fromRotationMatrix(rot)
-
-    @Property(type=QMatrix4x4, notify=sfmParamsChanged)
-    def pose(self):
-        """ Get the camera pose of 'viewpoint' as a 4x4 matrix. """
-        if self._R is None or self._T is None:
-            return QMatrix4x4()
-
-        # convert transform matrix for Qt
-        return QMatrix4x4(
-            self._R[0], -self._R[1], -self._R[2], self._T[0],
-            -self._R[3], self._R[4], self._R[5], -self._T[1],
-            -self._R[6], self._R[7], self._R[8], -self._T[2],
-            0,          0,           0,           1
-        )
-
-    @Property(type=QVector3D, notify=sfmParamsChanged)
-    def upVector(self):
-        """ Get camera up vector. """
-        return QVector3D(0.0, 1.0, 0.0)
-
-    @Property(type=QVector2D, notify=uvCenterOffsetChanged)
-    def uvCenterOffset(self):
-        """ Get UV offset corresponding to the camera principal point. """
-        if not self.solvedIntrinsics or self._principalPointCorrected or self.imageSize.isEmpty():
-            return QVector2D()
-        pp = self.solvedIntrinsics["principalPoint"]
-        # compute principal point offset in UV space
-        offset = QVector2D(float(pp[0]) / self.imageSize.width(), float(pp[1]) / self.imageSize.height())
-        return offset
-
-    @Property(type=float, notify=sfmParamsChanged)
-    def fieldOfView(self):
-        """ Get camera vertical field of view in degrees. """
-        # Fall back on the default 3D viewer field of view when there is no valid focal length
-        if not self.solvedIntrinsics or not float(self.solvedIntrinsics["focalLength"]):
-            return 45.0
-        focalLength = self.solvedIntrinsics["focalLength"]
-
-        #We assume that if the width is less than the weight
-        #It's because the image has been rotated and not
-        #because the sensor has some unusual shape
-        sensorWidth = self.solvedIntrinsics["sensorWidth"]
-        sensorHeight = self.solvedIntrinsics["sensorHeight"]
-        if self.imageSize.height() > self.imageSize.width():
-            sensorWidth, sensorHeight = sensorHeight, sensorWidth
-
-        if self.orientation in (5, 6, 7, 8):
-            return 2.0 * math.atan(float(sensorWidth) / (2.0 * float(focalLength))) * 180.0 / math.pi
-        else:
-            return 2.0 * math.atan(float(sensorHeight) / (2.0 * float(focalLength))) * 180.0 / math.pi
-
-    @Property(type=float, notify=sfmParamsChanged)
-    def pixelAspectRatio(self):
-        """ Get camera pixel aspect ratio. """
-        if not self.solvedIntrinsics:
-            return 1.0
-
-        return float(self.solvedIntrinsics["pixelRatio"])
-
-    @Property(type=QUrl, notify=undistortedImageParamsChanged)
-    def undistortedImageSource(self):
-        """ Get path to undistorted image source if available. """
-        return QUrl.fromLocalFile(self._undistortedImagePath)
-
-
-def parseSfMJsonFile(sfmJsonFile):
-    """
-    Parse the SfM Json file and return views, poses and intrinsics as three dicts with viewId, poseId and intrinsicId as keys.
-    """
-    if not os.path.exists(sfmJsonFile):
-        return {}, {}, {}
-
-    with open(sfmJsonFile) as jsonFile:
-        report = json.load(jsonFile)
-
-    views = dict()
-    poses = dict()
-    intrinsics = dict()
-
-    for view in report['views']:
-        views[view['viewId']] = view
-
-    if "poses" in report:
-        for pose in report['poses']:
-            poses[pose['poseId']] = pose['pose']
-
-    for intrinsic in report['intrinsics']:
-        intrinsics[intrinsic['intrinsicId']] = intrinsic
-
-    return views, poses, intrinsics
 
 
 class ActiveNode(QObject):
@@ -378,13 +112,8 @@ class Scene(UIGraph):
 
         # - SfM
         self._sfm = None
-        self._views = None
-        self._poses = None
-        self._solvedIntrinsics = None
         self._selectedViewId = "-1"
-        self._selectedViewpoint = None
         self._pickedViewId = "-1"
-        self._viewpointLookup = ViewpointLookup()
 
         self._currentViewPath = ""
 
@@ -408,7 +137,6 @@ class Scene(UIGraph):
     @Slot()
     def clear(self):
         self.clearActiveNodes()
-        self._viewpointLookup.clear()
         self._dataBrowser.clear()
         super().clear()
         self.setActive(False)
@@ -580,15 +308,6 @@ class Scene(UIGraph):
         # TODO: listen specifically for cameraInit creation/deletion
         self._graph.nodes.countChanged.connect(self.updateCameraInits)
 
-    @Slot(QObject)
-    def getViewpoints(self):
-        """ Return the Viewpoints model. """
-        # TODO: handle multiple Viewpoints models
-        if self._cameraInit:
-            return self._cameraInit.viewpoints.value
-        else:
-            return QObjectListModel(parent=self)
-
     def updateCameraInits(self):
         cameraInits = self._graph.nodesOfType("CameraInit", sortedByIndex=True)
         if set(self._cameraInits.objectList()) == set(cameraInits):
@@ -604,9 +323,9 @@ class Scene(UIGraph):
     def setCameraInitIndex(self, idx):
         camInit = self._cameraInits[idx] if self._cameraInits else None
         self.cameraInit = camInit
-        # Update the active viewpoint accordingly
-        if self.viewpoints:
-            self.setSelectedViewId(self.viewpoints[0].viewId.value)
+        # Select the first view of the CameraInit
+        if self._cameraInit and len(self._cameraInit.viewpoints.value):
+            self.setSelectedViewId(self._cameraInit.viewpoints.value[0].viewId.value)
 
     def setCameraInitNode(self, node):
         if self._cameraInit == node:
@@ -687,15 +406,6 @@ class Scene(UIGraph):
             node = next((n for n in reversed(nodes)
                          if n.getGlobalStatus() == preferredStatus), node)
         return node
-
-    @Slot(result="QVariantList")
-    def allImagePaths(self):
-        """ Get all image paths in the scene. """
-        return [vp.path.value for node in self._cameraInits for vp in node.viewpoints.value]
-
-    def allViewIds(self):
-        """ Get all view Ids involved in the scene. """
-        return [vp.viewId.value for node in self._cameraInits for vp in node.viewpoints.value]
 
     @Slot("QVariantMap", result=bool)
     @Slot("QVariantMap", Node, result=bool)
@@ -997,7 +707,6 @@ class Scene(UIGraph):
     dataBrowser = Property(QObject, lambda self: self._dataBrowser, constant=True)
     # Records of the Data Browser source, read by the viewers (the image and the sequence of the selected key)
     records = Property(QObject, lambda self: self._dataBrowser.model, constant=True)
-    viewpoints = Property(QObject, getViewpoints, notify=cameraInitChanged)
     cameraInits = Property(QObject, lambda self: self._cameraInits, constant=True)
     importImagesFailed = Signal(str)
     intrinsicsBuilt = Signal(QObject, list, list, bool)
@@ -1063,18 +772,6 @@ class Scene(UIGraph):
             node = self.lastNodeOfType(nodeTypes, self._cameraInit, Status.SUCCESS)
             self.activeNodes.get(category).node = node
 
-    def updateSfMResults(self):
-        """
-        Update internal views, poses and solved intrinsics based on the current SfM node.
-        """
-        if not self._sfm or ('outputViewsAndPoses' not in self._sfm.getAttributes().keys()):
-            self._views = dict()
-            self._poses = dict()
-            self._solvedIntrinsics = dict()
-        else:
-            self._views, self._poses, self._solvedIntrinsics = parseSfMJsonFile(self._sfm.outputViewsAndPoses.value)
-        self.sfmReportChanged.emit()
-
     def getSfm(self):
         """ Returns the current SfM node. """
         return self._sfm
@@ -1084,58 +781,26 @@ class Scene(UIGraph):
         self._setSfm(None)
 
     def _setSfm(self, node):
-        """ Set current SfM node to 'node' and update views and poses.
+        """ Set current SfM node to 'node'.
         Notes: this should not be called directly, use setSfm instead.
         See Also: setSfm
         """
         self._sfm = node
-        # Update sfm results and do so each time
-        # the status of the SfM node's only chunk changes
-        self.updateSfMResults()
         if self._sfm:
             # when destroyed, directly use '_setSfm' to bypass
             # disconnection step in 'setSfm' (at this point, 'self._sfm' underlying object
             # has been destroyed and cannot be evaluated anymore)
             self._sfm.destroyed.connect(self._unsetSfm)
-            if len(self._sfm._chunks) > 0:
-                self._sfm.chunks[0].statusChanged.connect(self.updateSfMResults)
         self.sfmChanged.emit()
 
     def setSfm(self, node):
         """ Set the current SfM node.
-        This node will be used to retrieve sparse 3D reconstruction result like camera poses.
+        This node is used to show the statistics of the sparse 3D reconstruction.
         """
         # disconnect from previous SfM node if any
         if self._sfm:
-            self._sfm.chunks[0].statusChanged.disconnect(self.updateSfMResults)
             self._sfm.destroyed.disconnect(self._unsetSfm)
         self._setSfm(node)
-
-    @Slot(QObject, result=bool)
-    def hasValidIntrinsic(self, viewpoint):
-        # keys are strings (faster lookup)
-        allIntrinsicIds = [i.intrinsicId.value for i in self._cameraInit.intrinsics.value]
-        return viewpoint.intrinsicId.value in allIntrinsicIds
-
-    @Slot(QObject, result=QObject)
-    def getIntrinsic(self, viewpoint):
-        """
-        Get the intrinsic attribute associated to 'viewpoint' based on its intrinsicId.
-
-        Args:
-            viewpoint (Attribute): the Viewpoint to consider.
-        Returns:
-            Attribute: the Viewpoint's corresponding intrinsic or None if not found.
-        """
-        if not viewpoint:
-            return None
-        return next((i for i in self._cameraInit.intrinsics.value if i.intrinsicId.value == viewpoint.intrinsicId.value)
-                    , None)
-
-    @Slot(QObject, result=bool)
-    def hasMetadata(self, viewpoint):
-        # Should be greater than 2 to avoid the particular case of ""
-        return len(viewpoint.metadata.value) > 2
 
     def setSelectedViewId(self, viewId):
         viewId = str(viewId)
@@ -1143,18 +808,7 @@ class Scene(UIGraph):
             return
         self._selectedViewId = viewId
         self.setPickedViewId(viewId)
-        vp = None
-        if self.viewpoints:
-            vp = self._viewpointLookup.get(self.viewpoints, self._selectedViewId)
-        self._setSelectedViewpoint(vp)
         self.selectedViewIdChanged.emit()
-
-    def _setSelectedViewpoint(self, viewpointAttribute):
-        if self._selectedViewpoint:
-            # Scene has ownership of Viewpoint object - destroy it when not needed anymore
-            self._selectedViewpoint.deleteLater()
-        self._selectedViewpoint = ViewpointWrapper(viewpointAttribute, self) if viewpointAttribute else None
-        self.selectedViewpointChanged.emit()
 
     def setPickedViewId(self, viewId):
         viewId = str(viewId)
@@ -1162,48 +816,6 @@ class Scene(UIGraph):
             return
         self._pickedViewId = viewId
         self.pickedViewIdChanged.emit()
-
-    @Slot(str)
-    def updateSelectedViewpoint(self, viewId):
-        """ Update the currently set viewpoint if the provided view ID corresponds to one. """
-        vp = None
-        if self.viewpoints:
-            vp = self._viewpointLookup.get(self.viewpoints, viewId)
-        self._setSelectedViewpoint(vp)
-
-    @Slot(QObject, result="QVariant")
-    def getSolvedIntrinsics(self, viewpoint):
-        """ Return viewpoint's solved intrinsics if it has been reconstructed, None otherwise.
-
-        Args:
-            viewpoint: the viewpoint object to instrinsics for.
-        """
-        if not viewpoint:
-            return None
-        return self._solvedIntrinsics.get(str(viewpoint.intrinsicId.value), None)
-
-    def getPoseRT(self, viewpoint):
-        """ Get the camera pose as rotation and translation of the given viewpoint.
-
-        Args:
-            viewpoint: the viewpoint attribute to consider.
-        Returns:
-            R, T: the rotation and translation as lists of floats
-        """
-        if not viewpoint:
-            return None, None
-        view = self._views.get(str(viewpoint.viewId.value), None)
-        if not view:
-            return None, None
-        pose = self._poses.get(view.get('poseId', -1), None)
-        if not pose:
-            return None, None
-
-        pose = pose["transform"]
-        R = [float(i) for i in pose["rotation"]]
-        T = [float(i) for i in pose["center"]]
-
-        return R, T
 
     def setCurrentViewPath(self, path):
         if self._currentViewPath == path:
@@ -1228,19 +840,14 @@ class Scene(UIGraph):
 
     selectedViewIdChanged = Signal()
     selectedViewId = Property(str, lambda self: self._selectedViewId, setSelectedViewId, notify=selectedViewIdChanged)
-    selectedViewpointChanged = Signal()
-    selectedViewpoint = Property(ViewpointWrapper, lambda self: self._selectedViewpoint, notify=selectedViewpointChanged)
     pickedViewIdChanged = Signal()
     pickedViewId = Property(str, lambda self: self._pickedViewId, setPickedViewId, notify=pickedViewIdChanged)
 
     sfmChanged = Signal()
     sfm = Property(QObject, getSfm, setSfm, notify=sfmChanged)
 
-    sfmReportChanged = Signal()
-
     # Provides the path of the image that is currently displayed
-    # This is an alternative to "selectedViewpoint.attribute.path.value" for images that are displayed
-    # but not part of the list of viewpoints of a CameraInit node (i.e. "sequence" node outputs)
+    # (an image of the Data Browser source, or of a "sequence" node output)
     currentViewPathChanged = Signal()
     currentViewPath = Property(str, lambda self: self._currentViewPath, setCurrentViewPath, notify=currentViewPathChanged)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Helpers shared by nightly-check.sh and nightly-publish.sh (sourced, not run).
+# Helpers shared by nightly-check.sh and publish-prerelease.sh (sourced, not run).
 # Requires: gh and jq. No exit: every helper is safe to call in a subshell.
 
 # Fetch a release of a repository as raw JSON (GitHub REST API), and check its structure once, so that

@@ -60,7 +60,7 @@ QTAV_WINDOWS=""
 
 # Set by readEvent: "true" for a manual run, "false" for a scheduled one
 MANUAL=""
-# Set by readDependencies: fetchNightly return codes, and the notes of the QtAliceVision nightly
+# Set by readDependencies: fetchRelease return codes, and the notes of the QtAliceVision nightly
 AV_RC=1
 QTAV_RC=1
 QTAV_NOTES=""
@@ -131,53 +131,9 @@ addReason() {
 # GitHub release helpers (no exit: safe to call in a subshell)
 # ──────────────────────────────────────────────────────────────────────────────
 
-# fetchNightly (release JSON, structure checked once: the extraction helpers below rely on it)
+# fetchRelease, releaseNotes, findAsset, notesList
 # shellcheck source=nightly-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/nightly-common.sh" || exit 1
-
-# Extract the release notes from a release JSON.
-# Arguments: $1 - release JSON (see fetchNightly).
-# Output: the notes on stdout, empty when the release has none (null body).
-releaseNotes() {
-  jq -r 'if .body | type == "string" then .body else "" end' <<< "$1"
-}
-
-# Find the single fully uploaded asset whose name ends with a suffix, and validate its name and upload
-# date. Assets still being uploaded (state other than "uploaded") are ignored.
-# Arguments: $1 - release JSON (see fetchNightly),
-#            $2 - name suffix, e.g. "-linux.tar.gz".
-# Globals modified: ASSET_NAME, ASSET_DATE: the asset name and upload date (ISO 8601 UTC), both empty
-#                   unless found and valid.
-# Returns: 0 if found and valid,
-#          1 if no asset has this suffix,
-#          3 if the answer looks malformed: several matches, unexpected characters in the name (it ends
-#            up in the release notes and the workflow outputs), or unexpected date format.
-findAsset() {
-  local asset count name created
-  ASSET_NAME=""
-  ASSET_DATE=""
-  # The structure (assets are objects with a string name) is checked by fetchNightly
-  asset=$(jq -c --arg suffix "$2" '[.assets[] | select(.state == "uploaded" and (.name | endswith($suffix)))]' <<< "$1") || return 3
-  count=$(jq 'length' <<< "$asset")
-  [ "$count" = "0" ] && return 1
-  [ "$count" = "1" ] || return 3
-  # "// empty": a missing or null field gives an empty string, rejected by the checks below
-  name=$(jq -r '.[0].name // empty' <<< "$asset")
-  created=$(jq -r '.[0].created_at // empty' <<< "$asset")
-  [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$name" != "$2" ] || return 3
-  [[ "$created" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 3
-  ASSET_NAME="$name"
-  ASSET_DATE="$created"
-}
-
-# Check whether release notes list an archive, written as `name` (Markdown inline code, as in the
-# notes of the Meshroom and QtAliceVision nightlies).
-# Arguments: $1 - release notes,
-#            $2 - archive name.
-# Returns: 0 if listed, 1 otherwise.
-notesList() {
-  grep -qF "\`$2\`" <<< "$1"
-}
 
 # Read the "nightly" release of a dependency (AliceVision or QtAliceVision) and store the names of its
 # Linux and Windows archives and its notes into the variables named by the caller. The archive names
@@ -187,13 +143,13 @@ notesList() {
 #            $3 - name of the variable receiving the Windows archive name,
 #            $4 - name of the variable receiving the release notes ("" to ignore them).
 # Returns: 0 on success, even if an archive is missing (empty name: publication in progress),
-#          1 if the release cannot be read (API error or malformed answer, see fetchNightly),
+#          1 if the release cannot be read (API error or malformed answer, see fetchRelease),
 #          2 if the release does not exist,
 #          3 if an archive looks malformed (see findAsset): this is not a publication in progress
 #            and must not be reported as one.
 readDependencyNightly() {
   local release rc linuxRc windowsRc
-  release=$(fetchNightly "$1")
+  release=$(fetchRelease "$1" nightly)
   rc=$?
   printf -v "$2" '%s' ""
   printf -v "$3" '%s' ""
@@ -308,7 +264,7 @@ checkDependencies() {
 readLastNightly() {
   local release rc suffix notes name
   local names=() dates=()
-  release=$(fetchNightly "$GITHUB_REPOSITORY")
+  release=$(fetchRelease "$GITHUB_REPOSITORY" nightly)
   rc=$?
   case $rc in
     0) ;;

@@ -28,7 +28,7 @@ set -euo pipefail
 
 DIST_DIR="${DIST_DIR:-dist}"
 
-# fetchNightly
+# fetchRelease
 # shellcheck source=nightly-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/nightly-common.sh"
 
@@ -100,12 +100,12 @@ preflight() {
     [ -s "$file" ] || fail "Archive missing or empty: $file"
   done
 
-  release=$(fetchNightly "$REPO") && rc=0 || rc=$?
+  release=$(fetchRelease "$REPO" nightly) && rc=0 || rc=$?
   if [ $rc -eq 2 ]; then
     echo "Creating the nightly release"
     gh release create nightly --repo "$REPO" --title "Nightly build (develop)" \
       --notes "_(first build)_" --prerelease || fail "Cannot create the nightly release"
-    release=$(fetchNightly "$REPO") || fail "Cannot read the nightly release after creating it"
+    release=$(fetchRelease "$REPO" nightly) || fail "Cannot read the nightly release after creating it"
   elif [ $rc -ne 0 ]; then
     fail "Cannot read the nightly release"
   fi
@@ -193,7 +193,7 @@ EOF
 # Exits: fail on any mismatch.
 verifyRelease() {
   local release names name file expected actual notes
-  release=$(fetchNightly "$REPO") || fail "Cannot read the nightly release for verification"
+  release=$(fetchRelease "$REPO" nightly) || fail "Cannot read the nightly release for verification"
   names=$(jq -r '.assets[].name' <<< "$release" | sort)
   [ "$names" = "$(sort <<< "$NEW_NAMES")" ] \
     || fail "Unexpected assets after publication: ${names//$'\n'/ }"

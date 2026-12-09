@@ -273,6 +273,42 @@ def test_recentProjectsRefresh(tmp_path, recentProjects, monkeypatch):
     assert reads == [otherPath, computedPath, otherPath]
 
 
+def test_recentProjectsModel(tmp_path, recentProjects):
+    # Without the backdrop: the node types are not registered in the tests, so they are all computable
+    path = writeProject(tmp_path, {name: data for name, data in GRAPH.items() if data["nodeType"] != "Backdrop"})
+    otherPath = writeProject(tmp_path, {}, name="other.mg")
+    recentProjects.setPaths([path, otherPath])
+    model = recentProjects.filteredProjects
+    events = []
+    model.modelReset.connect(lambda: events.append("reset"))
+    model.dataChanged.connect(lambda first, last, roles: events.append(("changed", first.row())))
+    model.rowsRemoved.connect(lambda parent, first, last: events.append(("removed", first)))
+
+    def paths():
+        return [model.data(model.index(row, 0), projectInfo.ProjectsModel.ProjectRole)["path"] for row in range(model.rowCount())]
+
+    # A read updates the changed rows only: the views keep their delegates
+    DeferredThread.started.pop()()
+    assert events == [("changed", 0), ("changed", 1)]
+    assert paths() == [path, otherPath]
+
+    # Filtered by status, updated when the status changes
+    model.statuses = [ProjectStatus.NOT_COMPUTED]
+    assert paths() == [path, otherPath]
+    events.clear()
+    for nodeType, uid in (("CameraInit", "u1"), ("FeatureExtraction", "u2")):
+        writeStatus(tmp_path, nodeType, uid, "0.status", "SUCCESS")
+    recentProjects.refresh()
+    DeferredThread.started.pop()()
+    assert paths() == [otherPath]
+    assert events == [("removed", 0)]
+
+    # The model is reset when the paths change
+    events.clear()
+    recentProjects.setPaths([otherPath])
+    assert events == ["reset"]
+
+
 def test_isTemporaryProject(tmp_path, monkeypatch):
     monkeypatch.setenv("MESHROOM_TEMP_PATH", str(tmp_path))
     assert projectInfo.isTemporaryProject(os.path.join(tmp_path, "project.mg"))

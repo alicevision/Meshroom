@@ -9,7 +9,7 @@ from enum import Enum
 from threading import Thread
 from typing import Callable, Dict, Iterable, List, Optional
 
-from PySide6.QtCore import QObject, Signal, Slot, Property
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QSortFilterProxyModel, Qt, Signal, Slot, Property
 
 from meshroom.core import cacheFolderName, pluginManager
 from meshroom.core.desc import MrNodeType
@@ -244,6 +244,74 @@ def readProjectFile(path: str) -> dict:
     return {"status": FileStatus.EXISTS.value, "info": info}
 
 
+class ProjectsModel(QAbstractListModel):
+    """ The entries of the recent projects (see `RecentProjects._entry`) in the "project" role.
+
+    A changed entry is updated in its row, so that the views keep their delegates (no reloaded thumbnails); the
+    model is reset only when the paths change.
+    """
+
+    ProjectRole = Qt.UserRole + 1
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._projects = []
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._projects)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if role == self.ProjectRole and index.isValid():
+            return self._projects[index.row()]
+        return None
+
+    def roleNames(self):
+        return {self.ProjectRole: b"project"}
+
+    def project(self, row: int) -> dict:
+        return self._projects[row]
+
+    def setProjects(self, projects: List[dict]) -> None:
+        if [p["path"] for p in projects] != [p["path"] for p in self._projects]:
+            self.beginResetModel()
+            self._projects = list(projects)
+            self.endResetModel()
+            return
+        for row, project in enumerate(projects):
+            if project != self._projects[row]:
+                self._projects[row] = project
+                self.dataChanged.emit(self.index(row), self.index(row), [self.ProjectRole])
+
+
+class ProjectsFilterModel(QSortFilterProxyModel):
+    """ The recent projects whose computation status is in `statuses` (all of them if empty), updated with them. """
+
+    def __init__(self, sourceModel: ProjectsModel, parent=None):
+        super().__init__(parent)
+        self._statuses = []
+        self.setSourceModel(sourceModel)
+
+    def filterAcceptsRow(self, sourceRow, sourceParent):
+        return not self._statuses or self.sourceModel().project(sourceRow)["info"].get("status") in self._statuses
+
+    def _setStatuses(self, statuses):
+        statuses = list(statuses)
+        if statuses == self._statuses:
+            return
+        # beginFilterChange replaces invalidateFilter, deprecated since Qt 6.9 (PySide6 6.5 for Python 3.9)
+        if hasattr(self, "beginFilterChange"):
+            self.beginFilterChange()
+            self._statuses = statuses
+            self.endFilterChange()
+        else:
+            self._statuses = statuses
+            self.invalidateFilter()
+        self.statusesChanged.emit()
+
+    statusesChanged = Signal()
+    statuses = Property("QVariantList", lambda self: self._statuses, _setStatuses, notify=statusesChanged)
+
+
 class RecentProjects(QObject):
     """ The recent project files with their info, exposed to QML.
 
@@ -260,6 +328,8 @@ class RecentProjects(QObject):
         super().__init__(parent)
         self._pipelineTemplates = pipelineTemplates
         self._projects = []
+        self._model = ProjectsModel(parent=self)
+        self._filteredModel = ProjectsFilterModel(self._model, parent=self)
         # Id of the last read request of each project file: the result of an older one is dropped
         self._requests = {}
         self._lastRequest = 0
@@ -297,9 +367,8 @@ class RecentProjects(QObject):
             readPaths: the paths to read again in a thread; the new paths if None.
         """
         known = {p["path"]: p for p in self._projects}
-        self._projects = [known.get(path) or self._entry(path) for path in paths]
+        self._setProjects([known.get(path) or self._entry(path) for path in paths])
         readPaths = [path for path in paths if path not in known] if readPaths is None else list(readPaths)
-        self.projectsChanged.emit()
         if readPaths:
             self._readAsync(readPaths)
 
@@ -360,15 +429,20 @@ class RecentProjects(QObject):
         for project in self._projects:
             if project["path"] in paths:
                 entry = self._entry(project["path"], files[project["path"]])
-                # Only the changed entries are updated: an update recreates all the project cards of the homepage
                 updated = updated or entry != project
                 project = entry
             projects.append(project)
         if updated:
-            self._projects = projects
-            self.projectsChanged.emit()
+            self._setProjects(projects)
+
+    def _setProjects(self, projects: List[dict]) -> None:
+        self._projects = projects
+        self._model.setProjects(projects)
+        self.projectsChanged.emit()
 
     projectsChanged = Signal()
     # Emitted from a thread with the id of a read request and the `readProjectFile` of its project files by path
     _filesRead = Signal(int, object)
     projects = Property("QVariantList", lambda self: self._projects, notify=projectsChanged)
+    # The projects as a model filtered by status, for the views: its rows are updated in place
+    filteredProjects = Property(QObject, lambda self: self._filteredModel, constant=True)

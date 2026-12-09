@@ -68,9 +68,11 @@ ApplicationWindow {
             }
         } else {
 
-            if (currentItem.imagesFolder.toString() === "" && _currentScene && _currentScene.viewpoints && _currentScene.viewpoints.count > 0) {
+            const firstImage = (_currentScene && _currentScene.records && _currentScene.records.orderedKeys.length > 0)
+                ? _currentScene.records.imageOfKey(_currentScene.records.orderedKeys[0]) : ""
+            if (currentItem.imagesFolder.toString() === "" && firstImage !== "") {
                 // Set the initial folder for the "import images" dialog if it has not been set already
-                currentItem.imagesFolder = Filepath.stringToUrl(Filepath.dirname(_currentScene.viewpoints.at(0).childAttribute("path").value))
+                currentItem.imagesFolder = Filepath.stringToUrl(Filepath.dirname(firstImage))
             }
 
             if (_currentScene.graph && _currentScene.graph.filepath) {

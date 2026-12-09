@@ -395,13 +395,9 @@ Pane {
                     }
 
                     function getViewPath(viewId) {
-                        for (var i = 0; i < _currentScene.viewpoints.count; i++) 
-                        {
-                            var vp = _currentScene.viewpoints.at(i)
-                            if (vp.childAttribute("viewId").value == viewId) 
-                                return vp.childAttribute("path").value
-                        }
-                        return undefined
+                        // Image path of the Data Browser record of this key
+                        var path = _currentScene.records.imageOfKey(String(viewId))
+                        return path !== "" ? path : undefined
                     }
 
                     function getPrevViewId(viewIds, currentViewId) {

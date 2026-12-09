@@ -11,7 +11,7 @@ import sys
 import signal
 import subprocess
 from collections import OrderedDict
-from typing import Any, ClassVar, Mapping, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Callable, ClassVar, Mapping, Optional, Sequence, TYPE_CHECKING, Union
 from types import SimpleNamespace
 import psutil
 
@@ -21,6 +21,7 @@ from meshroom.core import cgroup
 from meshroom.core.desc.anySet import AnySet
 from meshroom.core.utils import VERBOSE_LEVEL
 
+from .browsableData import BrowsableData
 from .computation import Level, StaticNodeSize
 from .attribute import Attribute, ChoiceParam, ColorParam, File, Flow, IntParam, StringParam, ListAttribute
 
@@ -493,6 +494,22 @@ class BaseNode(object):
     def hasPostprocess(self):
         """ Returns True if the class has a postprocess """
         return type(self).postprocess is not BaseNode.postprocess
+
+    def getBrowsableData(self, node) -> Union[None, BrowsableData, Callable[[], Optional[BrowsableData]]]:
+        """ Provides the data shown in the Data Browser when the node is selected.
+
+        Called on the main thread: it may only read attribute values and must return quickly.
+        To provide data that needs reading files, return a loader instead: a callable taking no
+        argument and returning a BrowsableData (or None), which captures plain values only
+        (no node or attribute) and is run in a worker thread.
+
+        Args:
+            node: The BaseNode instance whose data is requested.
+
+        Returns:
+            None (no data, the default), a BrowsableData, or a loader returning one.
+        """
+        return None
 
     def process(self, node):
         raise NotImplementedError(f'No process implementation on node: "{node.name}"')

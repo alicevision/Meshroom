@@ -419,7 +419,7 @@ Item {
     }
 
     // Source: root.scene (the _currentScene context property), whose selectedViewId is driven by the
-    // rest of the Meshroom UI (e.g. the image gallery). Reason: propagate that externally-driven
+    // rest of the Meshroom UI (e.g. the data browser). Reason: propagate that externally-driven
     // selection into the 3D view by updating every SfmDataLayer's selected camera and resyncing the
     // viewpoint accordingly.
     Connections {
@@ -544,21 +544,20 @@ Item {
             return path
         }
 
-        if (!root.scene || !root.scene.viewpoints)
+        if (!root.scene || !root.scene.records)
         {
             return ""
         }
 
-        for (let i = 0; i < root.scene.viewpoints.count; i++)
+        // Binding dependency: the records are reset (and their count notified) when the data changes
+        root.scene.records.count
+        const record = root.scene.records.recordOfKey(String(root.scene.pickedViewId))
+        if (!record)
         {
-            const vp = root.scene.viewpoints.at(i)
-            if (vp.childAttribute("viewId").value == root.scene.pickedViewId)
-            {
-                const resolved = Filepath.resolve(path, vp)
-                return Filepath.exists(resolved) ? resolved : ""
-            }
+            return ""
         }
 
-        return ""
+        const resolved = Filepath.resolveRecord(path, record, root.scene.records.imageField)
+        return Filepath.exists(resolved) ? resolved : ""
     }
 }

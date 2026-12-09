@@ -36,7 +36,7 @@ class ThumbnailCache(QObject):
     The default maximum number of thumbnails on disk is 100000,
     and can be overriden with the MESHROOM_MAX_THUMBNAILS_ON_DISK.
 
-    The main use case for thumbnails in Meshroom is in the ImageGallery.
+    The main use case for thumbnails in Meshroom is in the DataBrowser.
     """
 
     # Thumbnail cache directory

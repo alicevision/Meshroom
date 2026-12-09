@@ -27,6 +27,12 @@ from .shapeAttribute import (
     Rectangle,
     Circle
 )
+from .browsableData import (
+    BrowsableData,
+    Field,
+    FieldType,
+    checkBrowsableData,
+)
 from .anySet import (
     AnySet
 )

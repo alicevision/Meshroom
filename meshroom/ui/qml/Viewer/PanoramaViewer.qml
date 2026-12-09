@@ -195,7 +195,7 @@ AliceVision.PanoramaViewer {
                     lastX = 0
                     lastY = 0
 
-                    // Select the image in the image gallery if clicked
+                    // Select the image in the data browser if clicked
                     if (xStart == mouse.x && yStart == mouse.y && idSelected != -1) {
                         _currentScene.selectedViewId = idSelected
                     }

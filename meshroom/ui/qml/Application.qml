@@ -1553,6 +1553,7 @@ Page {
 
                 onNodeDoubleClicked: function(mouse, node) {
                     _currentScene.setActiveNode(node);
+                    _currentScene.dataBrowser.setCandidate(node);
                     workspaceView.viewNode(node, mouse);
                 }
                 onComputeRequest: function(nodes) {

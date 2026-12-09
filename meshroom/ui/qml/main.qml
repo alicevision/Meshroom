@@ -68,9 +68,11 @@ ApplicationWindow {
             }
         } else {
 
-            if (currentItem.imagesFolder.toString() === "" && currentItem.workspaceView.imageGallery.galleryGrid.itemAtIndex(0) !== null) {
+            const firstImage = (_currentScene && _currentScene.records && _currentScene.records.orderedKeys.length > 0)
+                ? _currentScene.records.imageOfKey(_currentScene.records.orderedKeys[0]) : ""
+            if (currentItem.imagesFolder.toString() === "" && firstImage !== "") {
                 // Set the initial folder for the "import images" dialog if it has not been set already
-                currentItem.imagesFolder = Filepath.stringToUrl(Filepath.dirname(currentItem.workspaceView.imageGallery.galleryGrid.itemAtIndex(0).source))
+                currentItem.imagesFolder = Filepath.stringToUrl(Filepath.dirname(firstImage))
             }
 
             if (_currentScene.graph && _currentScene.graph.filepath) {

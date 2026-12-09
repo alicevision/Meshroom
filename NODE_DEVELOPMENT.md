@@ -385,6 +385,22 @@ Each chunk receives a `Range` object with:
 For `CommandLineNode`, range placeholders are automatically injected into `commandLineRange` when `node.isParallelized` and `node.size > 1`.
 
 
+## Data shown in the Data Browser
+
+A node descriptor can provide tabular data to the Data Browser panel by overriding `getBrowsableData(self, node)`: it is called when the node is double-clicked in the Graph Editor, and again when its status or its folder changes. It returns `None` (the default), a `desc.BrowsableData`, or a loader.
+
+```python
+def getBrowsableData(self, node):
+    fields = [desc.Field("id", "Id", desc.FieldType.INT), desc.Field("path", "Image", desc.FieldType.IMAGE)]
+    return desc.BrowsableData(fields, [{"id": 1, "path": "/a.jpg"}, {"id": 2}], key="id")
+```
+
+- `desc.Field(name, label, type)`: a column; `desc.FieldType` is one of `STR`, `INT`, `FLOAT`, `BOOL`, `FILE`, `IMAGE`.
+- `desc.BrowsableData(fields, records, key=None)`: records are dicts keyed by field name and may omit fields; `key` optionally names the field identifying a record. `imageField` is the name of the first `IMAGE` field.
+- Invalid data (duplicate field names, unknown `key`, record not a dict or with an unknown field) is logged as an error and ignored (`desc.checkBrowsableData`).
+- The hook is called on the main thread: it may only read attribute values and must return quickly. To read files, return a loader, a callable without argument returning a `BrowsableData` (or `None`), that captures plain values only (no node or attribute): it runs in a worker thread.
+
+
 ## Installation
 
 See [INSTALL_PLUGINS.md](./INSTALL_PLUGINS.md)

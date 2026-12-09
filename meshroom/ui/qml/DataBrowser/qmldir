@@ -1,0 +1,7 @@
+module DataBrowser
+
+DataBrowser 1.0 DataBrowser.qml
+RecordDelegate 1.0 RecordDelegate.qml
+RecordGridView 1.0 RecordGridView.qml
+RecordListView 1.0 RecordListView.qml
+RecordTableView 1.0 RecordTableView.qml

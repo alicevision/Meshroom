@@ -12,7 +12,7 @@ FocusScope {
     clip: true
 
     property var displayedNode: null
-    property var displayedAttr: (displayedNode && outputAttribute.name != "gallery") ? displayedNode.attributes.get(outputAttribute.name) : null
+    property var displayedAttr: (displayedNode && outputAttribute.name != "dataBrowser") ? displayedNode.attributes.get(outputAttribute.name) : null
     property var displayedAttrValue: displayedAttr ? displayedAttr.value : ""
 
     property bool useExternal: false
@@ -32,7 +32,6 @@ FocusScope {
     property bool enable8bitViewer: enable8bitViewerAction.checked
     property bool enableSequencePlayer: enableSequencePlayerAction.checked
 
-    readonly property alias sync3DSelected: sequencePlayer.sync3DSelected
     property var sequence: []
     property alias currentFrame: sequencePlayer.frameId
     property alias frameRange: sequencePlayer.frameRange
@@ -49,16 +48,18 @@ FocusScope {
 
     QtObject {
         id: m
-        property variant viewpointMetadata: {
-            // Metadata from viewpoint attribute
-            // Read from the scene object
-            if (_currentScene) {
-                let vp = getViewpoint(_currentScene.selectedViewId)
-                if (vp) {
-                    return JSON.parse(vp.childAttribute("metadata").value)
+        property variant recordMetadata: {
+            // Metadata from the "metadata" field of the selected record, if it has one (JSON text or object)
+            let record = _currentScene ? getRecord(_currentScene.selectedViewId) : undefined
+            let metadata = record ? record["metadata"] : undefined
+            if (typeof metadata === "string") {
+                try {
+                    return JSON.parse(metadata)
+                } catch (e) {
+                    return {}
                 }
             }
-            return {}
+            return (metadata && typeof metadata === "object") ? metadata : {}
         }
         property variant imgMetadata: {
             // Metadata from FloatImage viewer
@@ -71,9 +72,9 @@ FocusScope {
             if (phongImageViewerLoader.active) {
                 return phongImageViewerLoader.item.metadata
             }
-            // Use viewpoint metadata for the special case of the 8-bit viewer
+            // Use record metadata for the special case of the 8-bit viewer
             if (qtImageViewerLoader.active) {
-                return viewpointMetadata
+                return recordMetadata
             }
             return {}
         }
@@ -288,22 +289,27 @@ FocusScope {
         displayedNode = null
     }
 
-    function getViewpoint(viewId) {
-        // Get viewpoint from cameraInit with matching id
-        let viewpoints = _currentScene.viewpoints
-        // Plain integer ids (short enough to be exact as JS numbers) compare the same in Python and with JS '==':
-        // use the cached lookup of the scene
-        if ((typeof viewId === "string" || typeof viewId === "number") && /^(0|-?[1-9][0-9]{0,14})$/.test(String(viewId))) {
-            // Binding dependencies: the list, its size and the viewIds
-            viewpoints.count
-            _currentScene.viewpointLookupRevision
-            let vp = _currentScene.getViewpointById(viewpoints, String(viewId))
-            return vp ? vp : undefined
-        }
+    function getRecord(key) {
+        // Get the record of the Data Browser source with matching key
+        if (!_currentScene || key === undefined || key === null)
+            return undefined
+        // Binding dependency: the records are reset (and their count notified) when the data changes
+        _currentScene.records.count
+        let record = _currentScene.records.recordOfKey(String(key))
+        return record ? record : undefined
+    }
 
-        // Valid viewIds are plain integers: anything else cannot match a viewpoint
-        console.warn("Viewer2D.getViewpoint: invalid viewId '" + viewId + "' (type: " + typeof viewId + ")")
-        return undefined
+    function resolveRecordPath(template, record) {
+        // Resolve the tags of a path template with the fields of a record
+        return record ? Filepath.resolveRecord(template, record, _currentScene.records.imageField) : template
+    }
+
+    function getRecordImage(key) {
+        // Image path of the record with matching key, "" if none
+        if (!_currentScene)
+            return ""
+        _currentScene.records.count
+        return _currentScene.records.imageOfKey(String(key))
     }
 
     function getImageFile() {
@@ -312,10 +318,9 @@ FocusScope {
             return sourceExternal
         }
 
-        if (_currentScene && (!displayedNode || outputAttribute.name == "gallery")) {
-            // Entry point for getting the image file from the gallery
-            let vp = getViewpoint(_currentScene.pickedViewId)
-            let path = vp ? vp.childAttribute("path").value : ""
+        if (_currentScene && (!displayedNode || outputAttribute.name == "dataBrowser")) {
+            // Entry point for getting the image file from the data browser
+            let path = getRecordImage(_currentScene.pickedViewId)
             _currentScene.currentViewPath = path
             return Filepath.stringToUrl(path)
         }
@@ -329,10 +334,9 @@ FocusScope {
         }
 
         if (_currentScene) {
-            // Entry point for getting the image file from an output attribute and associated to the current viewpoint
-            let vp = getViewpoint(_currentScene.pickedViewId)
+            // Entry point for getting the image file from an output attribute and associated to the current record
             let path = displayedAttr ? displayedAttr.value : ""
-            let resolved = vp ? Filepath.resolve(path, vp) : path
+            let resolved = resolveRecordPath(path, getRecord(_currentScene.pickedViewId))
             _currentScene.currentViewPath = resolved
             return Filepath.stringToUrl(resolved)
         }
@@ -341,8 +345,8 @@ FocusScope {
     }
 
     function buildOrderedSequence(pathTemplate) {
-        // Resolve the path template on the sequence of viewpoints
-        // ordered by path
+        // Resolve the path template on the sequence of records
+        // ordered by image path
         let outputFiles = []
 
         if (displayedNode && displayedNode.hasSequenceOutput && displayedAttr) {
@@ -386,14 +390,10 @@ FocusScope {
                 enableSequencePlayerAction.checked = true
             }
         } else {
-            let objs = []
-            for (let i = 0; i < _currentScene.viewpoints.count; i++) {
-                objs.push(_currentScene.viewpoints.at(i))
-            }
-            objs.sort((a, b) => { return a.childAttribute("path").value < b.childAttribute("path").value ? -1 : 1; })
-            
-            for (let i = 0; i < objs.length; i++) {
-                outputFiles.push(Filepath.resolve(pathTemplate, objs[i]))
+            // The records of the Data Browser source, ordered by image path
+            let keys = _currentScene.records.orderedKeys
+            for (let i = 0; i < keys.length; i++) {
+                outputFiles.push(resolveRecordPath(pathTemplate, getRecord(keys[i])))
             }
 
             frameRange.min = 0
@@ -402,13 +402,21 @@ FocusScope {
         return outputFiles
     }
 
+    function getOrderedKeys() {
+        // Keys of the records ordered by image path, as the frames of the sequence player
+        let keys = _currentScene.records.orderedKeys
+        frameRange.min = 0
+        frameRange.max = keys.length - 1
+        return keys
+    }
+
     function getSequence() {
         // Entry point for getting the current image sequence
         if (useExternal) {
             return []
         }
 
-        if (_currentScene && (!displayedNode || outputAttribute.name == "gallery")) {
+        if (_currentScene && (!displayedNode || outputAttribute.name == "dataBrowser")) {
             return buildOrderedSequence("<PATH>")
         }
 
@@ -442,10 +450,10 @@ FocusScope {
         }
 
         if (!displayedNode || displayedNode.isComputableType)
-            names.push("gallery")
+            names.push("dataBrowser")
 
         outputAttribute.names = names
-        outputAttribute.lastOutputName = names.find(n => n !== "gallery") || ""
+        outputAttribute.lastOutputName = names.find(n => n !== "dataBrowser") || ""
     }
 
     onDisplayedAttrValueChanged: {
@@ -719,7 +727,7 @@ FocusScope {
                     yOrigin: imgContainer.height / 2
 
                     property var selectedNode: _currentScene ? _currentScene.selectedNode : null
-                    property var vp: _currentScene ? getViewpoint(_currentScene.selectedViewId) : null
+                    property var record: _currentScene ? getRecord(_currentScene.selectedViewId) : undefined
                     property url sourcePath: getAlbedoFile()
                     property url normalPath: getNormalFile()
                     property bool fittedOnce: false
@@ -737,8 +745,8 @@ FocusScope {
                         }
                         
                         // get the image file from selected node albedo attribute
-                        if(vp && selectedNode && selectedNode.hasAttribute("albedo"))
-                            return Filepath.stringToUrl(Filepath.resolve(selectedNode.attribute("albedo").value, vp))
+                        if(record && selectedNode && selectedNode.hasAttribute("albedo"))
+                            return Filepath.stringToUrl(resolveRecordPath(selectedNode.attribute("albedo").value, record))
 
                         // no valid image file, return empty url
                         return ""
@@ -756,8 +764,8 @@ FocusScope {
                         }
 
                         // get the image file from selected node normals attribute
-                        if(vp && selectedNode && selectedNode.hasAttribute("normals"))
-                            return Filepath.stringToUrl(Filepath.resolve(selectedNode.attribute("normals").value, vp))
+                        if(record && selectedNode && selectedNode.hasAttribute("normals"))
+                            return Filepath.stringToUrl(resolveRecordPath(selectedNode.attribute("normals").value, record))
                             
                         // no valid image file, return empty url
                         return ""
@@ -1004,7 +1012,8 @@ FocusScope {
 
                         visible: activeNode.isComputed && json !== undefined && imgContainer.image.imageStatus === Image.Ready
                         source: Filepath.stringToUrl(activeNode.attribute("outputData").value)
-                        viewpoint: _currentScene.selectedViewpoint
+                        viewId: _currentScene.selectedViewId
+                        imagePath: getRecordImage(_currentScene.selectedViewId)
                         zoom: imgContainer.scale
 
                         updatePane: function() {
@@ -1156,10 +1165,10 @@ FocusScope {
                         // Only load metadata model if visible
                         metadata: {
                             if (visible) {
-                                if (root.useExternal || outputAttribute.name != "gallery") {
+                                if (root.useExternal || outputAttribute.name != "dataBrowser") {
                                     return m.imgMetadata
                                 } else {
-                                    return m.viewpointMetadata
+                                    return m.recordMetadata
                                 }
                             }
                             return {}
@@ -1252,15 +1261,7 @@ FocusScope {
                                         return result
                                     }),
                                     "viewIds": Qt.binding(function() {
-                                        if (_currentScene) {
-                                            let result = [];
-                                            for (let i = 0; i < _currentScene.viewpoints.count; i++) {
-                                                let vp = _currentScene.viewpoints.at(i)
-                                                result.push(vp.childAttribute("viewId").value)
-                                            }
-                                            return result
-                                        }
-                                        return {}
+                                        return _currentScene ? _currentScene.records.orderedKeys : []
                                     }),
                                 })
                             } else {
@@ -1456,10 +1457,10 @@ FocusScope {
                         active: isEnabled
 
                         property var path: activeNode && activeNode.hasAttribute("response") ? activeNode.attribute("response").value : ""
-                        property var vp: _currentScene ? getViewpoint(_currentScene.selectedViewId) : null
+                        property var record: _currentScene ? getRecord(_currentScene.selectedViewId) : undefined
 
                         sourceComponent: CameraResponseGraph {
-                            responsePath: Filepath.resolve(path, vp)
+                            responsePath: resolveRecordPath(path, record)
                         }
                     }
 
@@ -1819,11 +1820,11 @@ FocusScope {
                             Layout.minimumWidth: 0
                             flat: true
 
-                            property var names: ["gallery"]
+                            property var names: ["dataBrowser"]
                             property string name: names[currentIndex]
                             property string lastOutputName: ""
 
-                            model: names.map(n => (n === "gallery") ? "Image Gallery" : displayedNode.attributes.get(n).label)
+                            model: names.map(n => (n === "dataBrowser") ? "Data Browser" : displayedNode.attributes.get(n).label)
                             enabled: count > 1
 
                             FontMetrics {
@@ -1832,7 +1833,7 @@ FocusScope {
                             Layout.preferredWidth: model.reduce((acc, label) => Math.max(acc, fontMetrics.boundingRect(label).width), 0) + 3.0 * Qt.application.font.pixelSize
 
                             onNameChanged: {
-                                if (name !== "gallery")
+                                if (name !== "dataBrowser")
                                     lastOutputName = name
                                 root.source = getImageFile()
                                 root.sequence = getSequence()
@@ -1946,7 +1947,7 @@ FocusScope {
                     sortedViewIds: {
                         return (root.enableSequencePlayer && (root.displayedNode && root.displayedNode.hasSequenceOutput)) ?
                                     root.sequence :
-                                    (_currentScene && _currentScene.viewpoints.count > 0) ? buildOrderedSequence("<VIEW_ID>") : []
+                                    (_currentScene && _currentScene.records.count > 0) ? getOrderedKeys() : []
                     }
                     viewer: floatImageViewerLoader.status === Loader.Ready ? floatImageViewerLoader.item : null
                     visible: root.enableSequencePlayer
@@ -2029,10 +2030,10 @@ FocusScope {
 
         shortcut: "S"
         onTriggered: {
-            if (outputAttribute.name === "gallery") {
+            if (outputAttribute.name === "dataBrowser") {
                 outputAttribute.setName(outputAttribute.lastOutputName)
             } else {
-                outputAttribute.setName("gallery")
+                outputAttribute.setName("dataBrowser")
             }
         }
     }

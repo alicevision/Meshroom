@@ -1062,6 +1062,7 @@ class Graph(BaseObject):
         nodes = [n for n in self._nodes.values() if n.nodeType == nodeType]
         return self.sortNodesByIndex(nodes) if sortedByIndex else nodes
 
+    @Slot(str, result="QVariant")
     def findGraphIONode(self, nodeType: str) -> Optional[Node]:
         """
         Args:

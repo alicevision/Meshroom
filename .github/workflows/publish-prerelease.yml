@@ -1,0 +1,100 @@
+# .github/workflows/publish-prerelease.yml
+# Reusable workflow – called by nightly.yml (tag "nightly") and release-candidate.yml (tag "v<version>")
+#
+# Publishes the "binary-*" artifacts of the calling run (build-binary.yml) to a persistent GitHub pre-release,
+# all-or-nothing (see .github/scripts/publish-prerelease.sh), then moves its tag to the built commit.
+# A release already published as final (not a pre-release) is never modified: the job fails instead.
+
+name: Publish pre-release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag of the release, moved to the built commit"
+        type: string
+        required: true
+      title:
+        description: "Title of the release"
+        type: string
+        required: true
+      warning:
+        description: "Warning shown at the top of the release notes (Markdown)"
+        type: string
+        required: true
+      dependencies:
+        description: "Kind of the bundled AliceVision / QtAliceVision archives, in the notes: 'nightlies' or 'releases'"
+        type: string
+        required: true
+      build_label:
+        description: "Label of the archives (input of build-binary.yml)"
+        type: string
+        required: true
+      short_sha:
+        description: "Short commit shown in the release notes"
+        type: string
+        required: true
+      av_linux:
+        type: string
+        required: true
+      av_windows:
+        type: string
+        required: true
+      qtav_linux:
+        type: string
+        required: true
+      qtav_windows:
+        type: string
+        required: true
+
+jobs:
+  publish:
+    name: Publish ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write  # needed to edit releases, upload/delete assets and move the tag
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist/
+          pattern: binary-*
+
+      - name: Publish release
+        env:
+          DIST_DIR:             dist
+          RELEASE_TAG:          ${{ inputs.tag }}
+          RELEASE_TITLE:        ${{ inputs.title }}
+          RELEASE_WARNING:      ${{ inputs.warning }}
+          RELEASE_DEPENDENCIES: ${{ inputs.dependencies }}
+          BUILD_LABEL:          ${{ inputs.build_label }}
+          SHORT_SHA:            ${{ inputs.short_sha }}
+          AV_LINUX:             ${{ inputs.av_linux }}
+          AV_WINDOWS:           ${{ inputs.av_windows }}
+          QTAV_LINUX:           ${{ inputs.qtav_linux }}
+          QTAV_WINDOWS:         ${{ inputs.qtav_windows }}
+        run: bash .github/scripts/publish-prerelease.sh
+
+      # The "Source code" archives of the release come from its tag: move it to the built commit, through the
+      # GitHub API (no git remote authentication needed)
+      - name: Move tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "/repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" -f sha="${GITHUB_SHA}" -F force=true || \
+          gh api --method POST "/repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}"

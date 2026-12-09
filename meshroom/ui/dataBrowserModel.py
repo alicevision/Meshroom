@@ -22,13 +22,27 @@ class DataBrowserModel(QAbstractTableModel):
     def __init__(self, parent: Optional[QObject] = None):
         super().__init__(parent)
         self._data: Optional[BrowsableData] = None
+        # Record of each key value, as a str (the first record wins); keys sorted by image path
+        self._byKey: dict = {}
+        self._orderedKeys: list = []
 
     def setBrowsableData(self, data: Optional[BrowsableData]) -> None:
         """ Show `data` (nothing if None), resetting the model. """
         self.beginResetModel()
         self._data = data
+        self._indexKeys()
         self.endResetModel()
         self.fieldsChanged.emit()
+
+    def _indexKeys(self) -> None:
+        """ Build the lookup of the records by key and the keys sorted by image path. """
+        self._byKey = {}
+        if self._data and self._data.key:
+            for record in self._data.records:
+                if self._data.key in record:
+                    self._byKey.setdefault(self._str(record[self._data.key]), record)
+        imageField = self._data.imageField if self._data else None
+        self._orderedKeys = sorted(self._byKey, key=lambda k: self._str(self._byKey[k].get(imageField)) if imageField else "")
 
     def _records(self) -> list:
         return self._data.records if self._data else []
@@ -80,13 +94,24 @@ class DataBrowserModel(QAbstractTableModel):
     @Slot(str, result=int)
     def rowOfKey(self, key: str) -> int:
         """ Return the row of the first record whose key value, as a str, is `key`; -1 if there is none. """
-        if not self._data or not self._data.key:
+        record = self._byKey.get(key)
+        if record is None:
             return -1
-        name = self._data.key
-        for row, record in enumerate(self._data.records):
-            if name in record and self._str(record[name]) == key:
-                return row
-        return -1
+        return next(row for row, r in enumerate(self._data.records) if r is record)
+
+    # Note: result is a QVariant as returning None from a QObject result crashes QML (PySide6 6.12)
+    @Slot(str, result="QVariant")
+    def recordOfKey(self, key: str) -> Optional[dict]:
+        """ Return the first record whose key value, as a str, is `key`; None if there is none. """
+        return self._byKey.get(key)
+
+    @Slot(str, result=str)
+    def imageOfKey(self, key: str) -> str:
+        """ Return the image path of the record whose key is `key`; "" if there is no such record or no image. """
+        record = self._byKey.get(key)
+        if record is None or not self._data.imageField:
+            return ""
+        return self._str(record.get(self._data.imageField))
 
     def _fields(self) -> list:
         if not self._data:
@@ -98,6 +123,8 @@ class DataBrowserModel(QAbstractTableModel):
     imageField = Property(str, lambda self: (self._data.imageField or "") if self._data else "", notify=fieldsChanged)
     keyField = Property(str, lambda self: (self._data.key or "") if self._data else "", notify=fieldsChanged)
     count = Property(int, lambda self: len(self._records()), notify=fieldsChanged)
+    # Keys of the records (as str) sorted by image path: the order of the sequence of the viewers
+    orderedKeys = Property("QVariantList", lambda self: list(self._orderedKeys), notify=fieldsChanged)
 
 
 class DataBrowser(QObject):

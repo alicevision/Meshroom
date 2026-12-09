@@ -33,7 +33,7 @@ Panel {
 
     readonly property var browser: _currentScene ? _currentScene.dataBrowser : null
     readonly property var source: browser ? browser.source : null
-    readonly property var recordModel: browser ? browser.model : null
+    readonly property var recordModel: _currentScene ? _currentScene.records : null
     readonly property string browserState: browser ? browser.state : "empty"
     readonly property bool hasImages: recordModel ? recordModel.imageField !== "" : false
     /// The records can be removed: `_currentScene` edits its current CameraInit, which must be the source

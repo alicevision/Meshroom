@@ -125,6 +125,18 @@ class FilepathHelper(QObject):
 
         return fileUtils.resolvePath(vp, path)
 
+    @Slot(str, "QVariant", str, result=str)
+    def resolveRecord(self, template, record, imageField):
+        """ Resolve the tags of `template` with the fields of `record` (see fileUtils.resolveRecordPath).
+
+        Returns `template` unchanged if there is no record.
+        """
+        from meshroom.core import fileUtils
+
+        if not record:
+            return template
+        return fileUtils.resolveRecordPath(template, record, imageField or None)
+
     @Slot(str, result="QVariantList")
     @Slot(str, str, result="QVariantList")
     def getFilenamesFromFolder(self, folderPath: str, extension: str = None):

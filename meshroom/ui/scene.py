@@ -996,6 +996,8 @@ class Scene(UIGraph):
     cameraInitChanged = Signal()
     cameraInit = makeProperty(QObject, "_cameraInit", cameraInitChanged, resetOnDestroy=True)
     dataBrowser = Property(QObject, lambda self: self._dataBrowser, constant=True)
+    # Records of the Data Browser source, read by the viewers (the image and the sequence of the selected key)
+    records = Property(QObject, lambda self: self._dataBrowser.model, constant=True)
     viewpoints = Property(QObject, getViewpoints, notify=cameraInitChanged)
     cameraInits = Property(QObject, lambda self: self._cameraInits, constant=True)
     importImagesFailed = Signal(str)

@@ -233,6 +233,58 @@ Page {
                     }
                 }
 
+                // News: a card for the latest release, when it is newer than this one
+                ColumnLayout {
+                    visible: _releaseChecker.updateAvailable
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 12
+                    Layout.rightMargin: 12
+                    Layout.topMargin: 8
+                    spacing: 6
+
+                    Label {
+                        Layout.leftMargin: 4
+                        Layout.bottomMargin: 2
+                        text: "NEWS"
+                        font.pixelSize: 11
+                        font.bold: true
+                        font.letterSpacing: 0.66
+                        opacity: 0.7
+                    }
+
+                    ItemDelegate {
+                        id: releaseCard
+                        Layout.fillWidth: true
+                        padding: 9
+                        leftPadding: 10
+                        rightPadding: 10
+                        hoverEnabled: true
+                        onClicked: Qt.openUrlExternally(_releaseChecker.latestUrl)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: "You are using Meshroom " + Qt.application.version.split(" ")[0] + ".\nOpen the release page to download the new version."
+
+                        contentItem: ColumnLayout {
+                            spacing: 3
+                            Label {
+                                text: "Release · " + _releaseChecker.latestVersion
+                                font.pixelSize: 11
+                                color: Colors.blue
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: "Meshroom " + _releaseChecker.latestVersion + " is available"
+                                font.pixelSize: 13
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                        background: Rectangle {
+                            radius: 5
+                            color: releaseCard.hovered ? Qt.lighter(palette.window, 1.12) : palette.window
+                        }
+                    }
+                }
+
                 Item { Layout.fillHeight: true }
 
                 ColumnLayout {

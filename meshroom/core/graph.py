@@ -1108,6 +1108,50 @@ class Graph(BaseObject):
         nodes = [n for n in self._nodes.values() if isinstance(n.nodeDesc, meshroom.core.desc.OutputNode)]
         return self.sortNodesByIndex(nodes)
 
+    @Slot(result="QVariantList")
+    def findResultAttributes(self) -> List[Attribute]:
+        """
+        Returns:
+            list[Attribute]: the results of the graph that can be displayed in the 2D or 3D viewer: the outputs of
+            the Output and GraphOutput nodes and the attributes connected to their inputs, then the outputs of the
+            last nodes (that no node reads from: projects created from templates have no Output node), without
+            duplicates
+        """
+        outputNodes = self.findOutputNodes()
+        graphOutputNode = self.findGraphOutputNode()
+        if graphOutputNode:
+            outputNodes.append(graphOutputNode)
+        lastNodes = [node for node in self.sortNodesByIndex(self._nodes.values())
+                     if node not in outputNodes and not self.nodeOutEdges(node)]
+        results = []
+        for node in outputNodes + lastNodes:
+            for attribute in node.attributes:
+                if node in lastNodes and not attribute.isOutput:
+                    continue
+                # The elements of a list are not in its flatStaticChildren
+                children = list(attribute.value) if isinstance(attribute, ListAttribute) else attribute.flatStaticChildren
+                for attr in [attribute] + children:
+                    source = attr if attr.isOutput else attr.inputRootLink
+                    if source is not None and source.enabled and (source.is2dDisplayable or source.is3dDisplayable) \
+                            and source not in results:
+                        results.append(source)
+        return results
+
+    @Slot(result="QVariantList")
+    def findSourceFileAttributes(self) -> List[Attribute]:
+        """
+        Returns:
+            list[Attribute]: the file inputs of the nodes that do not depend on other nodes, set by the user, except
+            the ones of the CameraInit nodes (their images are edited on their own) and of the GraphInput node
+        """
+        attributes = []
+        for node in self.sortNodesByIndex(self._nodes.values()):
+            if node.nodeType in ("CameraInit", GRAPH_INPUT_NODE_TYPE) or self.nodeInEdges(node):
+                continue
+            attributes += [attr for attr in node.attributes
+                           if not attr.isOutput and attr.type == "File" and attr.enabled and not attr.desc.advanced]
+        return attributes
+
     def configureOutputNodes(self, outputValues: List[str]) -> None:
         """
         Configure output nodes from command line output values.

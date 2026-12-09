@@ -25,13 +25,31 @@ class Worker(desc.Node):
     outputs = []
 
 
+class Producer(desc.Node):
+    inputs = []
+    outputs = [
+        desc.File(name="image", label="Image", description="Image.", value="{nodeCacheFolder}/image.exr", semantic="image"),
+        desc.File(name="mesh", label="Mesh", description="Mesh.", value="{nodeCacheFolder}/mesh.obj"),
+        desc.File(name="log", label="Log", description="Not viewable.", value="{nodeCacheFolder}/log.txt"),
+    ]
+
+
+class Publisher(desc.Node, desc.OutputNode):
+    inputs = [
+        desc.ListAttribute(name="inputFiles", label="Input Files", description="Files to publish.",
+                           elementDesc=desc.File(name="input", label="Input", description="File.", value="")),
+        desc.File(name="output", label="Output Folder", description="Output folder.", value=""),
+    ]
+    outputs = []
+
+
 # (node type, name of its AnySet, label of the AnySetNode replacing it)
 GRAPH_IO_TYPES = [("GraphInput", "ins", "Inputs"), ("GraphOutput", "outs", "Outputs")]
 
 
 @pytest.fixture(autouse=True)
 def nodeTypes():
-    with registeredNodeTypes([GraphInput, GraphOutput, AnySetNode, Worker]):
+    with registeredNodeTypes([GraphInput, GraphOutput, AnySetNode, Worker, Producer, Publisher]):
         yield
 
 
@@ -182,3 +200,32 @@ def test_meshroomBatchSetsGraphInput(tmp_path):
     result = subprocess.run(batch + ["-gi", "unknown=value"], capture_output=True, text=True, env=env)
     assert result.returncode != 0
     assert "unknown" in result.stderr
+
+
+def test_findResultAttributes():
+    graph = Graph("")
+    producer = graph.addNewNode("Producer")
+    publisher = graph.addNewNode("Publisher")
+    for attr in (producer.image, producer.log, producer.mesh):
+        publisher.inputFiles.append("")
+        graph.addEdge(attr, publisher.inputFiles.at(-1))
+    graphOutputNode = graph.addNewNode("GraphOutput")
+    graph.addEdge(producer.mesh, graphOutputNode.outs.duplicateAttribute(producer.mesh))
+    last = graph.addNewNode("Producer")
+    # The inputs of the last nodes are not results
+    graph.addEdge(graph.addNewNode("Producer").image, graph.addNewNode("Worker").path)
+
+    # In the order of the inputs of the output nodes then the outputs of the last nodes, viewable only, without
+    # duplicates
+    assert graph.findResultAttributes() == [producer.image, producer.mesh, last.image, last.mesh]
+
+
+def test_findSourceFileAttributes():
+    graph = Graph("")
+    source = graph.addNewNode("Worker")
+    connected = graph.addNewNode("Worker")
+    graph.addEdge(graph.addNewNode("Producer").mesh, connected.path)
+    graphInputNode = graph.addNewNode("GraphInput")
+    graph.addEdge(graphInputNode.ins.duplicateAttribute(source.path), graph.addNewNode("Worker").path)
+
+    assert graph.findSourceFileAttributes() == [source.path]

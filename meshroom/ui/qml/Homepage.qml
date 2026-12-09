@@ -201,7 +201,7 @@ Page {
                         model: [
                             { "label": "Manual", "url": "https://meshroom-manual.readthedocs.io" },
                             { "label": "Release Notes", "url": "https://github.com/alicevision/Meshroom/blob/develop/CHANGES.md" },
-                            { "label": "Website", "url": "https://alicevision.org" }
+                            { "label": "Website", "url": "https://meshroom.org" }
                         ]
 
                         delegate: ItemDelegate {

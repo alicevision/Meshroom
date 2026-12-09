@@ -97,7 +97,7 @@ jobs:
 
   # ────────────────────────────────────────────────────────────
   # Update the single persistent "nightly" pre-release, all-or-nothing
-  # (see .github/scripts/nightly-publish.sh): only when both builds
+  # (see .github/scripts/publish-prerelease.sh): only when both builds
   # succeeded, and the previous nightly stays published until the new
   # archives are fully uploaded.
   # Only from the default branch: a manual run on another branch builds
@@ -144,7 +144,7 @@ jobs:
       - name: Publish nightly release
         env:
           DIST_DIR: dist
-        run: bash .github/scripts/nightly-publish.sh
+        run: bash .github/scripts/publish-prerelease.sh
 
       # ── Move the nightly tag to current HEAD ──────
       - name: Re-tag nightly

@@ -54,6 +54,34 @@ def replacePatterns(input, pattern, replacements):
 
 
 compiled_element = re.compile(r"<\w*>")
+compiled_camelBoundary = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def toUpperSnake(name: str) -> str:
+    """ Return the tag name of a field name: "intrinsicId" -> "INTRINSIC_ID". """
+    return compiled_camelBoundary.sub("_", name).upper()
+
+
+def resolveRecordPath(template: str, record: dict, imageField=None) -> str:
+    """
+    Resolve the tags of a path template with the values of a record (e.g. a Data Browser record).
+
+    Each field "fooBar" of the record gives the tag <FOO_BAR>; the value of the image field also gives the path tags
+    (<PATH>, <FILENAME>, <FILESTEM>, <FRAMEID>, ...), which take precedence. Unknown tags are removed.
+
+    Args:
+        template: the path template, e.g. "{cache}/<VIEW_ID>.exr".
+        record: the record, as a dict of field name -> value.
+        imageField: the name of the field holding the image path, if any.
+
+    Returns:
+        The resolved path.
+    """
+    replacements = {f"<{toUpperSnake(name)}>": str(value) for name, value in record.items() if value is not None}
+    imagePath = record.get(imageField) if imageField else None
+    if imagePath:
+        replacements.update(getFileElements(str(imagePath)))
+    return replacePatterns(template, compiled_element, replacements)
 
 def resolvePath(input, outputTemplate: str) -> str:
 

@@ -9,11 +9,13 @@ QtObject {
     id: root
 
     required property string source
+    /** Whether the file is available (e.g. its node is computed): the source is only loaded when ready. */
+    required property bool ready
 
     readonly property var dataObject: null
 
     readonly property DepthmapLayer layer: DepthmapLayer {
-        source: root.source
+        source: root.ready ? root.source : ""
     }
 
     readonly property bool loading: layer.loading === true

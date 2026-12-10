@@ -9,9 +9,11 @@ QtObject {
     id: root
 
     required property string source
+    /** Whether the file is available (e.g. its node is computed): the source is only loaded when ready. */
+    required property bool ready
 
     readonly property MeshObject dataObject: MeshObject {
-        source: root.source
+        source: root.ready ? root.source : ""
     }
 
     readonly property MeshLayer layer: MeshLayer {

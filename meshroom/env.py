@@ -71,6 +71,9 @@ class EnvVar(Enum):
     MESHROOM_UV_PATH = VarDefinition(str, "", "Path to the 'uv' executable used to install local plugin dependencies; falls back to 'uv' on PATH.")
     MESHROOM_TEMP_PATH = VarDefinition(str, tempfile.gettempdir(), "Path to the temporary folder.")
 
+    # UI
+    MESHROOM_CHECK_NEW_RELEASE = VarDefinition(bool, "True", "Check at startup on GitHub whether a newer Meshroom release is available.")
+
 
     @staticmethod
     def get(envVar: "EnvVar") -> Any:

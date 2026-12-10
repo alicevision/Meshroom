@@ -29,6 +29,7 @@ from meshroom.ui.components.scriptEditor import ScriptEditorManager
 from meshroom.ui.components.thumbnail import ThumbnailCache
 from meshroom.ui.components.messaging import MessageController
 from meshroom.ui.dockLayoutManager import DockLayoutManager
+from meshroom.ui.releaseChecker import ReleaseChecker
 from meshroom.ui.components.shapes import SurveyPointViewerHelper, ShapeFilesHelper, ShapeViewerHelper
 from meshroom.ui.palette import PaletteManager
 from meshroom.ui.menu import MeshroomMenuManager
@@ -104,7 +105,7 @@ Examples:
      See 'meshroom_batch -h' for more details.
 
 Additional Resources:
-  Website:      https://alicevision.org
+  Website:      https://meshroom.org
   Manual:       https://meshroom-manual.readthedocs.io
   Forum:        https://groups.google.com/g/alicevision
   Tutorials:    https://www.youtube.com/c/AliceVisionOrg
@@ -336,6 +337,9 @@ class MeshroomApp(QApplication):
         self.engine.rootContext().setContextProperty("_PaletteManager", self._paletteManager)
         self.engine.rootContext().setContextProperty("ScriptEditorManager", ScriptEditorManager(parent=self))
         self.engine.rootContext().setContextProperty("_dockLayout", DockLayoutManager(parent=self))
+        self._releaseChecker = ReleaseChecker(parent=self)
+        self._releaseChecker.check()
+        self.engine.rootContext().setContextProperty("_releaseChecker", self._releaseChecker)
         self.engine.rootContext().setContextProperty("MeshroomApp", self)
         self.engine.rootContext().setContextProperty("NodeVersionType", NodeVersionTypeEnum(parent=self))
 

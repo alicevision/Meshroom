@@ -68,9 +68,8 @@ QtObject {
             attributeBySource[source] = attribute
         }
 
-        // Same test as AttributeWatcher.ready
-        const ready = attribute ? Boolean(attribute.node && attribute.node.alive && attribute.node.isComputed) : true
-        model.append({ "source": source, "label": label !== undefined ? label : "", "ready": ready })
+        // An entry with an attribute is created unloaded: its watcher sets its ready state (see watchEntryAttribute)
+        model.append({ "source": source, "label": label !== undefined ? label : "", "ready": !attribute })
     }
 
     /** Return the index of the row loaded from @p source, or -1. */
@@ -161,13 +160,13 @@ QtObject {
     }
 
     /**
-     * Make @p entry follow the attribute it was added from: update its ready state with the
-     * attribute's node, switch to the new file when the attribute value changes, and remove it
-     * when the node is removed.
+     * Make @p entry, at row @p index, follow the attribute it was added from: set and update its ready
+     * state with the attribute's node, switch to the new file when the attribute value changes, and
+     * remove it when the node is removed.
      * The row is looked up by entry: its source is the last file it displayed, which can differ from
      * watcher.source (the last attribute value) while the attribute has no file to display.
      */
-    function watchEntryAttribute(entry) {
+    function watchEntryAttribute(entry, index) {
         const attribute = attributeBySource[entry.source]
         if (!attribute)
         {
@@ -191,6 +190,7 @@ QtObject {
             }
         }))
         watcher.attributeValueChanged.connect((newValue) => followAttributeValue(entry, watcher, newValue))
+        model.setProperty(index, "ready", watcher.ready)
     }
 
     /**
@@ -277,7 +277,7 @@ QtObject {
 
         onObjectAdded: (index, object) => {
             object.errorStringChanged.connect(() => root.handleEntryError(object))
-            root.watchEntryAttribute(object)
+            root.watchEntryAttribute(object, index)
             // Flag the source attribute as displayed (visibility icon in the attribute editor).
             // The model allows duplicates, so an attribute stays flagged while any of its entries remains.
             const attribute = root.attributeBySource[object.source]

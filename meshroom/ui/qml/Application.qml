@@ -1440,16 +1440,31 @@ Page {
                     Menu {
                         id: graphEditorMenu
                         property bool hasSelection: _currentScene ? _currentScene.nodeSelection.hasSelection : false
+                        property bool multipleSelection: _currentScene ? _currentScene.nodeSelection.selectedIndexes.length > 1
+                                                                       : false
+                        // Fit the widest item so that the longest labels are not elided
+                        implicitWidth: {
+                            var result = 0
+                            for (var i = 0; i < count; ++i) {
+                                var item = itemAt(i)
+                                result = Math.max(item.implicitWidth + item.padding * 2, result)
+                            }
+                            return result
+                        }
                         y: parent.height
                         x: -width + parent.width
                         MenuItem {
-                            text: graphEditorMenu.hasSelection ? "Clear Pending Status On Selected Nodes" : "Clear Pending Status"
+                            text: !graphEditorMenu.hasSelection ? "Clear Pending Status"
+                                  : graphEditorMenu.multipleSelection ? "Clear Pending Status On Selected Nodes"
+                                  : "Clear Pending Status On Selected Node"
                             // Evaluated each time the menu opens
                             enabled: graphEditorMenu.visible && _currentScene ? _currentScene.canClearSubmittedNodes() : false
                             onTriggered: _currentScene.graph.clearSubmittedNodes(_currentScene.getSelectedNodes())
                         }
                         MenuItem {
-                            text: graphEditorMenu.hasSelection ? "Unlock Selected Nodes" : "Unlock All Nodes"
+                            text: !graphEditorMenu.hasSelection ? "Unlock All Nodes"
+                                  : graphEditorMenu.multipleSelection ? "Unlock Selected Nodes"
+                                  : "Unlock Selected Node"
                             // Evaluated each time the menu opens
                             enabled: graphEditorMenu.visible && _currentScene ? _currentScene.canUnlockNodes() : false
                             onTriggered: _currentScene.graph.forceUnlockNodes(_currentScene.getSelectedNodes())

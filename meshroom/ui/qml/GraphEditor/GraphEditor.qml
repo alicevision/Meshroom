@@ -867,7 +867,7 @@ Item {
                         onTriggered: uigraph.restartJobErrorTasks(nodeMenu.currentNode)
                     }
                     MenuItem {
-                        text: "Unlock Selected Nodes"
+                        text: uigraph.nodeSelection.selectedIndexes.length > 1 ? "Unlock Selected Nodes" : "Unlock Node"
                         enabled: uigraph.canUnlockNodes()
                         onTriggered: uigraph.graph.forceUnlockNodes(uigraph.getSelectedNodes())
                     }

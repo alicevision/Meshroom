@@ -867,15 +867,9 @@ Item {
                         onTriggered: uigraph.restartJobErrorTasks(nodeMenu.currentNode)
                     }
                     MenuItem {
-                        text: "Unlock Node"
-                        // Only for stale locks: a local computation still needs its locks
-                        enabled: nodeMenu.currentNode.locked && !uigraph.computingLocally
-                        onTriggered: uigraph.graph.forceUnlockNodes([nodeMenu.currentNode])
-                    }
-                    MenuItem {
                         text: "Unlock Selected Nodes"
-                        enabled: !uigraph.computingLocally
-                        onTriggered: uigraph.graph.forceUnlockNodes(_currentScene.getSelectedNodes())
+                        enabled: uigraph.canUnlockNodes()
+                        onTriggered: uigraph.graph.forceUnlockNodes(uigraph.getSelectedNodes())
                     }
                     MenuItem {
                         text: "Open Folder"

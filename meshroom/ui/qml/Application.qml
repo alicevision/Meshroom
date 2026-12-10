@@ -1450,6 +1450,8 @@ Page {
                         }
                         MenuItem {
                             text: graphEditorMenu.hasSelection ? "Unlock Selected Nodes" : "Unlock All Nodes"
+                            // Evaluated each time the menu opens
+                            enabled: graphEditorMenu.visible && _currentScene ? _currentScene.canUnlockNodes() : false
                             onTriggered: _currentScene.graph.forceUnlockNodes(_currentScene.getSelectedNodes())
                         }
                         Menu {

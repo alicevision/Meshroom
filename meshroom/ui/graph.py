@@ -720,6 +720,12 @@ class UIGraph(QObject):
         return (chunk._status.execMode == ExecMode.EXTERN) and \
                 chunk._status.status in (Status.RUNNING, Status.SUBMITTED)
 
+    def isNodeComputingLocally(self, node) -> bool:
+        if node._chunksCreated:
+            return any(self.isChunkComputingLocally(chunk) for chunk in node.getAllChunks())
+        return node._nodeStatus.execMode == ExecMode.LOCAL and node._nodeStatus.submitterSessionUid == sessionUid and \
+            node.getGlobalStatus() in (Status.RUNNING, Status.SUBMITTED)
+
     @Slot(NodeChunk)
     def stopTask(self, chunk: NodeChunk):
         """ Stop the selected task. """
@@ -1689,6 +1695,24 @@ class UIGraph(QObject):
         return list(self.iterSelectedNodes())
 
     @Slot(result=bool)
+    def canUnlockNodes(self) -> bool:
+        """
+        Check if the selected nodes can be unlocked. This checks that at least one of them is locked,
+        and that none of them is locked by a local running process: neither the node itself nor
+        the nodes depending on it are running, or scheduled to run locally.
+        """
+        nodes = self.getSelectedNodes()
+        lockedNodes = [node for node in nodes if node.locked]
+        if not lockedNodes:
+            return False
+        for node in lockedNodes:
+            if self.isNodeComputingLocally(node):
+                return False
+            if any(self.isNodeComputingLocally(n) for n in node.getOutputNodes(recursive=True, dependenciesOnly=True)):
+                return False
+        return True
+
+    @Slot(result=bool)
     def canClearSubmittedNodes(self) -> bool:
         """
         Check if the selected nodes (or all nodes if none is selected) can be cleared from their submitted
@@ -1697,14 +1721,7 @@ class UIGraph(QObject):
         nodes = self.getSelectedNodes() or self._graph.nodes
         if not any(node.isAlreadySubmitted() for node in nodes):
             return False
-        for node in nodes:
-            if node._chunksCreated:
-                if any(self.isChunkComputingLocally(chunk) for chunk in node.getAllChunks()):
-                    return False
-            elif node._nodeStatus.execMode == ExecMode.LOCAL and node._nodeStatus.submitterSessionUid == sessionUid and \
-                    node.getGlobalStatus() in (Status.RUNNING, Status.SUBMITTED):
-                return False
-        return True
+        return not any(self.isNodeComputingLocally(node) for node in nodes)
 
     @Slot(Node, result=bool)
     def isSelected(self, node: Node) -> bool:

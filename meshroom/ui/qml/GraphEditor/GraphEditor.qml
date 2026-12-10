@@ -1511,8 +1511,8 @@ Item {
             // Auto-Layout
             MaterialToolButton {
                 text: MaterialIcons.linear_scale
-                ToolTip.text: "Auto-Layout"
-                onClicked: uigraph.layout.reset()
+                ToolTip.text: "Auto-Layout (of the selected nodes if several are selected)"
+                onClicked: uigraph.layout.autoLayoutSelection()
             }
             // Add Backdrop
             MaterialToolButton {

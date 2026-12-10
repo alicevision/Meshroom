@@ -61,3 +61,15 @@ def test_backdropsFollowTheirContents():
     fitted = fitToContents(contents, rects, movedRects)
     assert fitted == {"inner": (490, 490, 180, 140), "outer": (470, 440, 400, 210)}
     assert findContents(["outer", "inner", "empty"], {**rects, **movedRects, **fitted}) == contents
+
+
+def test_layoutOfASubsetOfTheNodes():
+    # Only the given nodes are laid out, from the origin, whatever their links with the other nodes of the graph
+    nodes = ["b", "c", "a"]
+    edges = [("in", "a"), ("a", "b"), ("b", "out"), ("in", "c"), ("c", "out")]
+    positions = computePositions(nodes, edges, 160, 120, 40)
+    rows = computeRows(nodes, {"a": 0, "b": 1, "c": 0}, edges)
+    assert {node: x for node, (x, _) in positions.items()} == {"a": 0, "b": 200, "c": 0}
+    for ys in ({node: y for node, (_, y) in positions.items()}, rows):
+        assert set(ys) == set(nodes) and min(ys.values()) == 0
+        assert ys["a"] == ys["b"] != ys["c"]

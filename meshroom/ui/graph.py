@@ -341,9 +341,18 @@ class GraphLayout(QObject):
             return
         fromIndex = self.graph.nodes.indexOf(fromNode) if fromNode else 0
         toIndex = self.graph.nodes.indexOf(toNode) if toNode else self.graph.nodes.count - 1
+        self.layoutNodes([self.graph.nodes.at(i) for i in range(fromIndex, toIndex + 1)], startX, startY)
 
+    def layoutNodes(self, nodes, startX=0, startY=0):
+        """
+        Perform auto-layout of the given nodes, starting from (startX, startY) position: the other nodes do not move.
+
+        Args:
+            nodes (list of BaseNode): the nodes to lay out, in the order of the graph
+            startX (int): start position x coordinate
+            startY (int): start position y coordinate
+        """
         # Backdrops are not laid out: they follow the nodes they contain
-        nodes = [self.graph.nodes.at(i) for i in range(fromIndex, toIndex + 1)]
         nodes = [n for n in nodes if not n.isBackdropNode]
         if not nodes:
             return
@@ -357,8 +366,8 @@ class GraphLayout(QObject):
             def getDepth(n):
                 return getattr(n, self._depthAttribute[self._depthMode])
 
-            # Retrieve reference depth from start node
-            zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
+            # The first column is the one of the smallest depth of the nodes
+            zeroDepth = min(getDepth(n) for n in nodes)
             columns = {n: getDepth(n) - zeroDepth for n in nodes}
             if self._method is GraphLayout.Method.Chains:
                 rows = chains.computeRows(nodes, columns, edges)
@@ -388,6 +397,20 @@ class GraphLayout(QObject):
     def reset(self):
         """ Perform auto-layout on the whole graph. """
         self.autoLayout()
+
+    @Slot()
+    def autoLayoutSelection(self):
+        """
+        Perform auto-layout on the selected nodes if several are selected, on the whole graph otherwise.
+        The selected nodes are laid out from the top left corner of the area they occupy.
+        """
+        selection = set(self.graph.getSelectedNodes())
+        nodes = [n for n in self.graph.nodes.values() if n in selection and not n.isBackdropNode]
+        if len(nodes) < 2:
+            self.reset()
+            return
+        x, y, _, _ = self.positionBoundingBox(nodes)
+        self.layoutNodes(nodes, x, y)
 
     def positionBoundingBox(self, nodes=None):
         """

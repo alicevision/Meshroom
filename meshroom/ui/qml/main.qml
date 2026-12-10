@@ -127,6 +127,9 @@ ApplicationWindow {
             try {
                 action()
             } finally {
+                // Deliver the inputs queued while `action` blocked the UI thread before hiding the overlay,
+                // so that the overlay swallows them
+                MeshroomApp.forceUIUpdate()
                 busyOverlay.visible = false
             }
         }

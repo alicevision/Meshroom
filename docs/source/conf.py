@@ -16,7 +16,7 @@ sys.path.append(os.path.abspath(os.getenv('PROJECT_DIR')))
 sys.path.append(os.path.abspath('./_ext'))
 
 project = 'Meshroom'
-copyright = '2025, AliceVision Association'
+copyright = '2026, AliceVision Association'
 author = 'AliceVision Association'
 
 # -- General configuration ---------------------------------------------------

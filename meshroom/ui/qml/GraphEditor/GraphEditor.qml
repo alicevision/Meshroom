@@ -867,6 +867,11 @@ Item {
                         onTriggered: uigraph.restartJobErrorTasks(nodeMenu.currentNode)
                     }
                     MenuItem {
+                        text: uigraph.nodeSelection.selectedIndexes.length > 1 ? "Unlock Selected Nodes" : "Unlock Node"
+                        enabled: uigraph.canUnlockNodes()
+                        onTriggered: uigraph.graph.forceUnlockNodes(uigraph.getSelectedNodes())
+                    }
+                    MenuItem {
                         text: "Open Folder"
                         visible: nodeMenu.currentNode.isComputableType
                         height: visible ? implicitHeight : 0

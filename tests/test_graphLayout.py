@@ -1,5 +1,5 @@
-from meshroom.ui.dagreLayout import computePositions
-from meshroom.ui.graphLayout import computeRows
+from meshroom.ui.graphLayout.chains import computeRows
+from meshroom.ui.graphLayout.layered import computePositions
 
 
 def test_parallelBranchesDoNotSwap():

@@ -9,7 +9,7 @@ from threading import Thread, Event, Lock
 from multiprocessing.pool import ThreadPool
 from typing import Optional, Union
 from collections.abc import Iterator
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 
 from PySide6.QtCore import (
     Qt,
@@ -39,8 +39,7 @@ from meshroom.core.submitter import jobManager
 from meshroom.core.node import NodeChunk, Node, Status, ExecMode, CompatibilityNode, BackdropNode, Position
 from meshroom.core import submitters, MrNodeType
 from meshroom.ui import commands
-from meshroom.ui.dagreLayout import computePositions
-from meshroom.ui.graphLayout import computeRows
+from meshroom.ui.graphLayout import chains, layered, nodeOrder
 from meshroom.ui.templateInfo import updatedTemplateInfo
 from meshroom.ui.utils import makeProperty
 
@@ -347,8 +346,8 @@ class GraphLayout(QObject):
         edges = [(e.src.node, e.dst.node) for e in self.graph.graph.edges]
         if self._method is GraphLayout.Method.Layered:
             names = {node.name: node for node in nodes}
-            positions = computePositions(list(names), [(src.name, dst.name) for src, dst in edges],
-                                         self._nodeWidth, self._nodeHeight, self._gridSpacing)
+            positions = layered.computePositions(list(names), [(src.name, dst.name) for src, dst in edges],
+                                                 self._nodeWidth, self._nodeHeight, self._gridSpacing)
             positions = {names[name]: position for name, position in positions.items()}
         else:
             def getDepth(n):
@@ -358,12 +357,9 @@ class GraphLayout(QObject):
             zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
             columns = {n: getDepth(n) - zeroDepth for n in nodes}
             if self._method is GraphLayout.Method.Chains:
-                rows = computeRows(nodes, columns, edges)
+                rows = chains.computeRows(nodes, columns, edges)
             else:
-                rows, filled = {}, Counter()
-                for n in nodes:
-                    rows[n] = filled[columns[n]]
-                    filled[columns[n]] += 1
+                rows = nodeOrder.computeRows(nodes, columns)
             positions = {n: (columns[n] * (self._nodeWidth + self._gridSpacing),
                              rows[n] * (self._nodeHeight + self._gridSpacing)) for n in nodes}
 

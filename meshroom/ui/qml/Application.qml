@@ -1444,7 +1444,8 @@ Page {
                         x: -width + parent.width
                         MenuItem {
                             text: graphEditorMenu.hasSelection ? "Clear Pending Status On Selected Nodes" : "Clear Pending Status"
-                            enabled: _currentScene ? !_currentScene.computingLocally : false
+                            // Evaluated each time the menu opens
+                            enabled: graphEditorMenu.visible && _currentScene ? _currentScene.canClearSubmittedNodes() : false
                             onTriggered: _currentScene.graph.clearSubmittedNodes(_currentScene.getSelectedNodes())
                         }
                         MenuItem {

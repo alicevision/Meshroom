@@ -1688,6 +1688,24 @@ class UIGraph(QObject):
         """ Return the list of selected Node instances. """
         return list(self.iterSelectedNodes())
 
+    @Slot(result=bool)
+    def canClearSubmittedNodes(self) -> bool:
+        """
+        Check if the selected nodes (or all nodes if none is selected) can be cleared from their submitted
+        status. This checks that none of the nodes to check are running, or scheduled to run locally.
+        """
+        nodes = self.getSelectedNodes() or self._graph.nodes
+        if not any(node.isAlreadySubmitted() for node in nodes):
+            return False
+        for node in nodes:
+            if node._chunksCreated:
+                if any(self.isChunkComputingLocally(chunk) for chunk in node.getAllChunks()):
+                    return False
+            elif node._nodeStatus.execMode == ExecMode.LOCAL and node._nodeStatus.submitterSessionUid == sessionUid and \
+                    node.getGlobalStatus() in (Status.RUNNING, Status.SUBMITTED):
+                return False
+        return True
+
     @Slot(Node, result=bool)
     def isSelected(self, node: Node) -> bool:
         """ Whether `node` is part of the current selection. """

@@ -1439,18 +1439,18 @@ Page {
                     checked: graphEditorMenu.visible
                     Menu {
                         id: graphEditorMenu
+                        property bool hasSelection: _currentScene ? _currentScene.nodeSelection.hasSelection : false
                         y: parent.height
                         x: -width + parent.width
                         MenuItem {
-                            text: "Clear Pending Status"
+                            text: graphEditorMenu.hasSelection ? "Clear Pending Status On Selected Nodes" : "Clear Pending Status"
                             enabled: _currentScene ? !_currentScene.computingLocally : false
                             onTriggered: _currentScene.graph.clearSubmittedNodes(_currentScene.getSelectedNodes())
                         }
                         MenuItem {
-                            text: "Force Unlock Nodes"
+                            text: graphEditorMenu.hasSelection ? "Unlock Selected Nodes" : "Unlock All Nodes"
                             onTriggered: _currentScene.graph.forceUnlockNodes(_currentScene.getSelectedNodes())
                         }
-
                         Menu {
                             title: "Auto Layout Depth"
 

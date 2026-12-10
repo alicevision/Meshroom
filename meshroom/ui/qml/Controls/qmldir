@@ -29,3 +29,4 @@ ThinSlider 1.0 ThinSlider.qml
 TimelineSlider 1.0 TimelineSlider.qml
 ApplicationChunks 1.0 ApplicationChunks.qml
 SaveTemplateDialog 1.0 SaveTemplateDialog.qml
+MeshroomBusyIndicator 1.0 MeshroomBusyIndicator.qml

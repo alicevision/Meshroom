@@ -367,6 +367,8 @@ class Scene(UIGraph):
         self._cameraInits = QObjectListModel(parent=self)  # all CameraInit nodes
         self._buildingIntrinsics = False
         self.intrinsicsBuilt.connect(self.onIntrinsicsAvailable)
+        # Still busy until the views are set (it blocks the UI thread for many images): connected after onIntrinsicsAvailable
+        self.intrinsicsBuilt.connect(self.onIntrinsicsSet)
 
         self.cameraInitChanged.connect(self.onCameraInitChanged)
 
@@ -964,11 +966,11 @@ class Scene(UIGraph):
             views, intrinsics = cameraInitCopy.nodeDesc.buildIntrinsics(cameraInitCopy, additionalViews)
         except Exception as exc:
             logging.error(f"Error while building intrinsics: {exc}")
+            self.setBuildingIntrinsics(False)
             raise
         finally:
             # Delete the duplicate
             cameraInitCopy.deleteLater()
-            self.setBuildingIntrinsics(False)
 
         # always emit intrinsicsBuilt signal to inform listeners
         # in other threads that computation is over
@@ -1002,6 +1004,9 @@ class Scene(UIGraph):
                 self.setAttribute(cameraInit.viewpoints, views)
                 self.setAttribute(cameraInit.intrinsics, intrinsics)
         self.cameraInit = cameraInit
+
+    def onIntrinsicsSet(self, cameraInit, views, intrinsics, rebuild=False):
+        self.setBuildingIntrinsics(False)
 
     def setBuildingIntrinsics(self, value):
         if self._buildingIntrinsics == value:

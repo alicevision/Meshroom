@@ -383,6 +383,7 @@ FocusScope {
         } else {
             // Sort like the ImageGallery (by file basename, full path as tie-breaker)
             // so that the frame index matches the order of the images in the gallery
+            // (keep in sync with the ImageGallery sortedModel.lessThan)
             let objs = []
             for (let i = 0; i < _currentScene.viewpoints.count; i++) {
                 let vp = _currentScene.viewpoints.at(i)

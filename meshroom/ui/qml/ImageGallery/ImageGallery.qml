@@ -209,6 +209,18 @@ Panel {
         ]
         property var reconstructionFilter: undefined
 
+        // Sort by basename, with the full path as tie-breaker for images with the same basename
+        // in different folders: keep in sync with the Sequence Player order (Viewer2D.getSequence)
+        lessThan: [
+            function(left, right) {
+                const leftBasename = sortedModel.modelData(left, "path.basename")
+                const rightBasename = sortedModel.modelData(right, "path.basename")
+                if (leftBasename !== rightBasename)
+                    return leftBasename < rightBasename
+                return sortedModel.modelData(left, "path") < sortedModel.modelData(right, "path")
+            }
+        ]
+
         // Override modelData to return basename of viewpoint's path for sorting
         function modelData(item, roleName_) {
             var roleNameAndCmd = roleName_.split(".")

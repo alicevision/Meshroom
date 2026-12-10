@@ -39,7 +39,7 @@ MouseArea {
     }
     readonly property var entryLayer: entry ? entry.layer : null
     readonly property bool loading: entry ? entry.loading : false
-    readonly property bool waiting: entry ? entry.waiting : false
+    readonly property bool waiting: entry ? !entry.ready : false
     readonly property bool isCurrent: ListView.isCurrentItem
     // Active orbit motion of the target SceneView, or null while looking through an SfM camera
     readonly property var orbit: layerList && layerList.sceneView && layerList.sceneView.motionInfo instanceof OrbitMotionInfo

@@ -11,8 +11,6 @@ QtObject {
     required property string source
     /** Whether the file is available (e.g. its node is computed): the source is only loaded when ready. */
     required property bool ready
-    /** True while waiting for the file to become available. */
-    readonly property bool waiting: !ready
 
     readonly property MeshObject dataObject: MeshObject {
         source: root.ready ? root.source : ""

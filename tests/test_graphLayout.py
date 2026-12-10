@@ -1,3 +1,4 @@
+from meshroom.ui.graphLayout.backdrops import findContents, fitToContents
 from meshroom.ui.graphLayout.chains import computeRows
 from meshroom.ui.graphLayout.layered import computePositions
 
@@ -47,3 +48,16 @@ def test_layeredLayoutOfAnyGraph():
     assert set(positions) == set(nodes) and len(set(positions.values())) == len(nodes)
     assert min(x for x, _ in positions.values()) == min(y for _, y in positions.values()) == 0
     assert computePositions([], edges, 160, 120, 40) == {}
+
+
+def test_backdropsFollowTheirContents():
+    # A backdrop holding two nodes and a backdrop nested around the first one, an empty backdrop, a node outside
+    rects = {"a": (0, 0, 160, 120), "b": (200, 300, 160, 120), "outside": (1000, 0, 160, 120),
+             "outer": (-30, -60, 400, 500), "inner": (-10, -10, 180, 140), "empty": (2000, 2000, 600, 400)}
+    contents = findContents(["outer", "inner", "empty"], rects)
+    assert contents == {"inner": ["a"], "outer": ["a", "b", "inner"]}
+    # Once the nodes are moved, each backdrop holds the same items with the same margins: the empty one is left as is
+    movedRects = {"a": (500, 500, 160, 120), "b": (700, 500, 160, 120), "outside": (0, 0, 160, 120)}
+    fitted = fitToContents(contents, rects, movedRects)
+    assert fitted == {"inner": (490, 490, 180, 140), "outer": (470, 440, 400, 210)}
+    assert findContents(["outer", "inner", "empty"], {**rects, **movedRects, **fitted}) == contents

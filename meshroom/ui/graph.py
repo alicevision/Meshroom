@@ -39,7 +39,7 @@ from meshroom.core.submitter import jobManager
 from meshroom.core.node import NodeChunk, Node, Status, ExecMode, CompatibilityNode, BackdropNode, Position
 from meshroom.core import submitters, MrNodeType
 from meshroom.ui import commands
-from meshroom.ui.graphLayout import chains, layered, nodeOrder
+from meshroom.ui.graphLayout import backdrops, chains, layered, nodeOrder
 from meshroom.ui.templateInfo import updatedTemplateInfo
 from meshroom.ui.utils import makeProperty
 
@@ -342,7 +342,11 @@ class GraphLayout(QObject):
         fromIndex = self.graph.nodes.indexOf(fromNode) if fromNode else 0
         toIndex = self.graph.nodes.indexOf(toNode) if toNode else self.graph.nodes.count - 1
 
+        # Backdrops are not laid out: they follow the nodes they contain
         nodes = [self.graph.nodes.at(i) for i in range(fromIndex, toIndex + 1)]
+        nodes = [n for n in nodes if not n.isBackdropNode]
+        if not nodes:
+            return
         edges = [(e.src.node, e.dst.node) for e in self.graph.graph.edges]
         if self._method is GraphLayout.Method.Layered:
             names = {node.name: node for node in nodes}
@@ -363,9 +367,22 @@ class GraphLayout(QObject):
             positions = {n: (columns[n] * (self._nodeWidth + self._gridSpacing),
                              rows[n] * (self._nodeHeight + self._gridSpacing)) for n in nodes}
 
+        positions = {n: (startX + round(x), startY + round(y)) for n, (x, y) in positions.items()}
+        rects = {n: (n.x, n.y, n.nodeWidth, n.nodeHeight) if n.isBackdropNode else self._rect(n.x, n.y)
+                 for n in self.graph.nodes.values()}
+        backdropContents = backdrops.findContents([n for n in rects if n.isBackdropNode], rects)
+
         with self.graph.groupedGraphModification("Graph Auto-Layout"):
             for node, (x, y) in positions.items():
-                self.graph.moveNode(node, Position(startX + round(x), startY + round(y)))
+                self.graph.moveNode(node, Position(x, y))
+            # Keep in each backdrop the nodes it contained
+            movedRects = {n: self._rect(x, y) for n, (x, y) in positions.items()}
+            for backdrop, (x, y, width, height) in backdrops.fitToContents(backdropContents, rects, movedRects).items():
+                self.graph.resizeAndMoveNode(backdrop, width, height, QPoint(x, y))
+
+    def _rect(self, x, y):
+        """ Return the rectangle of a node located at (x, y), as (x, y, width, height). """
+        return x, y, self._nodeWidth, self._nodeHeight
 
     @Slot()
     def reset(self):

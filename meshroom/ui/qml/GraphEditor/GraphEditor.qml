@@ -396,6 +396,14 @@ Item {
                     // Create node on mouse click
                     onClicked: newNodeMenu.createNode(modelData)
 
+                    ToolTip {
+                        // Full text of the item when it is elided (e.g. a long pipeline label), next to the menu
+                        visible: menuItemDelegate.hovered && menuItemDelegate.contentItem.implicitWidth > menuItemDelegate.contentItem.width
+                        text: menuItemDelegate.text
+                        x: menuItemDelegate.width
+                        y: 0
+                    }
+
                     states: [
                         State {
                             // Additional property setting when the MenuItem is not visible

@@ -200,3 +200,21 @@ def test_pipeline_templates_read_once_with_their_metadata(registeredTemplates):
     assert len(reads) == 7
     assert [g["name"] for g in model.categoryGroups] == ["Utilities", "Photogrammetry", ""]
     assert [[b["name"] for b in row] for row in model.layoutCategories(3, [])] == [["Utilities", "Photogrammetry", ""]]
+
+
+
+def test_pipeline_templates_are_sorted_by_label(registeredTemplates):
+    templates, infos, _ = registeredTemplates
+    templates.update({"cameraTracking": "/c.mgt", "photogrammetry": "/p.mgt", "zzDraft": "/z.mgt"})
+    infos.update({"cameraTracking": {"label": "tracking"}, "photogrammetry": {}, "zzDraft": {"label": "Draft"}})
+    model = templateInfo.PipelineTemplates(categoryColors={})
+
+    # The label is used when there is one, the name otherwise, ignoring the case
+    assert [t["label"] for t in model.templates] == ["Draft", "Photogrammetry", "tracking"]
+    # The names follow the order of the templates
+    assert model.names == ["Zz Draft", "Photogrammetry", "Camera Tracking"]
+
+    # The order is updated on reload
+    infos["zzDraft"] = {"label": "Zz"}
+    model.reload()
+    assert [t["key"] for t in model.templates] == ["photogrammetry", "cameraTracking", "zzDraft"]

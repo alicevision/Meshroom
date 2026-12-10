@@ -735,8 +735,7 @@ Page {
                     implicitWidth: fullWidth
                     Repeater {
                         id: newPipelineMenuItems
-                        // Sorted by label, the text shown in the menu
-                        model: MeshroomApp.pipelineTemplates.templates.slice().sort((a, b) => a["label"].localeCompare(b["label"]))
+                        model: MeshroomApp.pipelineTemplates.templates
                         MenuItem {
                             onTriggered: ensureSaved(function() {
                                 _currentScene.new(modelData["key"])

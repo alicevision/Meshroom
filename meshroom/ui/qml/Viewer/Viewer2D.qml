@@ -55,7 +55,6 @@ FocusScope {
             if (_currentScene) {
                 let vp = getViewpoint(_currentScene.selectedViewId)
                 if (vp) {
-                    // Viewpoints set without metadata (e.g. from a script) have an empty string
                     let metadataStr = vp.childAttribute("metadata").value
                     return metadataStr ? JSON.parse(metadataStr) : {}
                 }

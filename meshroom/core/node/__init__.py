@@ -11,6 +11,7 @@ from .status import (
 )
 from .logManager import (
     LogManager,
+    fetchAndPrintLogFiles,
 )
 from .chunk import (
     NodeChunk,

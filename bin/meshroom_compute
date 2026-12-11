@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import argparse
+import contextlib
 import logging
 import os
 import sys
@@ -25,6 +26,7 @@ import meshroom.core
 import meshroom.core.graph
 from meshroom.core.node import Status
 from meshroom.core.node import ChunkIndex
+from meshroom.core.node import fetchAndPrintLogFiles
 
 
 parser = argparse.ArgumentParser(description='Execute a Graph of processes.')
@@ -41,6 +43,9 @@ parser.add_argument('--forceStatus', help='Force computation if status is RUNNIN
 parser.add_argument('--forceCompute', help='Compute in all cases even if already computed.',
                     action='store_true')
 parser.add_argument('--extern', help='Use this option when you compute externally after submission to a render farm from meshroom.',
+                    action='store_true')
+parser.add_argument('--printProcessLogs', help='Print the logs of the computed chunks in the standard output while they are computed '
+                    '(e.g. to see them in the render farm task logs). Only used with "--node".',
                     action='store_true')
 parser.add_argument('--cache', metavar='FOLDER', type=str,
                     default=None,
@@ -98,6 +103,33 @@ def killRunningJob(node) -> NoReturn:
             sub.killRunningJob()
             break
     sys.exit(meshroom.MeshroomExitStatus.ERROR_NO_RETRY)
+
+
+def printProcessLogs(chunks):
+    """ Print the logs of the chunks while they are computed, if requested with --printProcessLogs. """
+    if not args.printProcessLogs:
+        return contextlib.nullcontext()
+    return fetchAndPrintLogFiles([chunk.getLogFile() for chunk in chunks])
+
+
+def processNode(node):
+    """ Process the whole node: its preprocess, all its chunks and its postprocess. """
+    node.createChunks()
+    # Clear the log before reading it, so that all its new lines are printed
+    node.prepareLogger(ChunkIndex.NONE)
+    with printProcessLogs(node.getAllChunks()):
+        node.preprocess(args.forceCompute, args.inCurrentEnv)
+        node.process(args.forceCompute, args.inCurrentEnv)
+        node.postprocess(args.forceCompute, args.inCurrentEnv)
+    node.restoreLogger()
+
+
+def processChunk(node, chunk):
+    """ Process one chunk of the node (or its preprocess or postprocess). """
+    node.prepareLogger(args.iteration)
+    with printProcessLogs([chunk]):
+        chunk.process(args.forceCompute, args.inCurrentEnv)
+    node.restoreLogger()
 
 
 if args.node:
@@ -177,20 +209,13 @@ if args.node:
         if node.getGlobalStatus() == Status.STOPPED:
             print(f"Node {node}: status is STOPPED")
             killRunningJob(node)
-        node.createChunks()
-        node.prepareLogger(args.iteration)
-        node.preprocess(args.forceCompute, args.inCurrentEnv)
-        node.process(args.forceCompute, args.inCurrentEnv)
-        node.postprocess(args.forceCompute, args.inCurrentEnv)
-        node.restoreLogger()
+        processNode(node)
     else:
         chunk = chunks[0]
         if chunk._status.status == Status.STOPPED:
             print(f"Chunk {chunk}: status is STOPPED")
             killRunningJob(node)
-        node.prepareLogger(args.iteration)
-        chunk.process(args.forceCompute, args.inCurrentEnv)
-        node.restoreLogger()
+        processChunk(node, chunk)
 
 else:
     if args.iteration != ChunkIndex.NONE:

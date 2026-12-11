@@ -2,9 +2,84 @@
 
 import logging
 import os
+import sys
+import threading
+from contextlib import contextmanager
 from typing import List
 
 from meshroom.core.mtyping import PathLike
+
+
+class LogFileTail:
+    """ Read what is written to a log file, from one read to the next. """
+
+    def __init__(self, logFile: PathLike):
+        self.logFile = logFile
+        # Skip what is already in the file
+        self.position = self._size()
+
+    def _size(self) -> int:
+        try:
+            return os.path.getsize(self.logFile)
+        except OSError:  # Not created yet, or deleted
+            return 0
+
+    def readNewContent(self) -> bytes:
+        """ Return what was written to the file since the last read. """
+        size = self._size()
+        # The log is cleared when a computation starts: read it again from its start
+        # shortcut: a log cleared and refilled past its old size between two reads loses its start; read from 0 if it shows up
+        if size < self.position:
+            self.position = 0
+        if size == self.position:
+            return b""
+        with open(self.logFile, "rb") as f:
+            f.seek(self.position)
+            content = f.read()
+        self.position += len(content)
+        return content
+
+
+@contextmanager
+def fetchAndPrintLogFiles(logFiles: List[PathLike], output=None, interval: float = 0.5):
+    """
+    Print the lines written to the log files while the context runs.
+
+    Args:
+        logFiles: the log files to print. They may not exist yet.
+        output: the binary stream to print to. Defaults to the standard output.
+        interval: the time in seconds between two reads of the files.
+    """
+    tails = [LogFileTail(logFile) for logFile in logFiles]
+    stop = threading.Event()
+
+    def printNewContent():
+        for tail in tails:
+            # Best effort: printing the logs must never fail the computation (deleted file, NFS error, closed output)
+            try:
+                content = tail.readNewContent()
+                if content:
+                    stream = output if output is not None else sys.stdout.buffer
+                    # Print what is waiting in the text stream first to keep the lines in order
+                    sys.stdout.flush()
+                    stream.write(content)
+                    stream.flush()
+            except (OSError, ValueError):  # ValueError: output already closed
+                pass
+
+    def printUntilStopped():
+        while not stop.wait(interval):
+            printNewContent()
+
+    thread = threading.Thread(target=printUntilStopped, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        # Print the last lines
+        printNewContent()
 
 
 class LogManager:

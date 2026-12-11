@@ -389,6 +389,7 @@ class TaskManager(BaseObject):
         """
         if name in self._nodes.keys():
             self._nodes.pop(name)
+        self._nodesExtern = [node for node in self._nodesExtern if node._name != name]
 
     def contains(self, node):
         return node in self._nodes.values()

@@ -67,7 +67,7 @@ QtObject {
     ]
 
     function getChunkColor(chunk, overrides) {
-        if (chunk === undefined || chunk == null)
+        if (chunk == null)
             return "transparent"
         if (overrides && chunk.statusName in overrides) {
             return overrides[chunk.statusName]
@@ -83,7 +83,7 @@ QtObject {
     }
 
     function getNodeColor(node, overrides) {
-        if (node === undefined)
+        if (node == null)
             return "transparent"
         if (overrides && node.globalStatus in overrides) {
             return overrides[node.globalStatus]

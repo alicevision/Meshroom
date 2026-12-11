@@ -7,6 +7,7 @@ import QtQuick.Dialogs
 import Qt.labs.platform as Platform
 
 import Controls 1.0
+import PluginManager 1.0
 
 ApplicationWindow {
     id: _window
@@ -116,6 +117,12 @@ ApplicationWindow {
                     MeshroomApp.addRecentTemplateFile(currentFile.toString())
             }
         }
+    }
+
+    // Single instance of the plugin manager, shared by the homepage and the application page
+    PluginManagerWindow {
+        id: pluginManagerWindow
+        palette: _window.palette
     }
 
     // Show the busy indicator over the window, then run `action` once it is displayed:

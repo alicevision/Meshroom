@@ -57,6 +57,33 @@ Page {
         }
     }
 
+    // Entry of the sidebar, with an icon and a label: links, "Plugin Manager"
+    component SidebarEntry: ItemDelegate {
+        id: sidebarEntry
+        property string iconText: ""
+        implicitHeight: 36
+        leftPadding: 10
+        hoverEnabled: true
+
+        contentItem: RowLayout {
+            spacing: 10
+            Label {
+                font.family: MaterialIcons.fontFamily
+                text: sidebarEntry.iconText
+                font.pixelSize: 15
+            }
+            Label {
+                Layout.fillWidth: true
+                text: sidebarEntry.text
+                font.pixelSize: 15
+            }
+        }
+        background: Rectangle {
+            radius: 5
+            color: sidebarEntry.hovered ? palette.window : "transparent"
+        }
+    }
+
     // Title of a section, with a text after it (e.g. the number of items)
     component SectionTitle: RowLayout {
         property alias text: titleLabel.text
@@ -216,32 +243,19 @@ Page {
                             { "label": "Website", "url": "https://meshroom.org" }
                         ]
 
-                        delegate: ItemDelegate {
-                            id: linkDelegate
+                        delegate: SidebarEntry {
                             Layout.fillWidth: true
-                            implicitHeight: 36
-                            leftPadding: 10
-                            hoverEnabled: true
+                            iconText: MaterialIcons.open_in_new
+                            text: modelData.label
                             onClicked: Qt.openUrlExternally(modelData.url)
-
-                            contentItem: RowLayout {
-                                spacing: 10
-                                Label {
-                                    font.family: MaterialIcons.fontFamily
-                                    text: MaterialIcons.open_in_new
-                                    font.pixelSize: 15
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: modelData.label
-                                    font.pixelSize: 15
-                                }
-                            }
-                            background: Rectangle {
-                                radius: 5
-                                color: linkDelegate.hovered ? palette.window : "transparent"
-                            }
                         }
+                    }
+
+                    SidebarEntry {
+                        Layout.fillWidth: true
+                        iconText: MaterialIcons.extension
+                        text: "Plugin Manager"
+                        onClicked: pluginManagerWindow.show()
                     }
                 }
 

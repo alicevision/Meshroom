@@ -17,7 +17,7 @@ class UnwrapMeshroomSceneParam(desc.InlineNode):
     so it's better to use it directly after this node.
     """
 
-    category = "Utils"
+    category = "Meshroom/Scenes"
 
     inputs = [
         desc.File(

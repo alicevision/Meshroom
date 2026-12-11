@@ -9,7 +9,7 @@ class ReadEnvVar(desc.InitNode):
     Read a variable from an env
     """
 
-    category = "Other"
+    category = "Meshroom/Inputs"
 
     inputs = [
         desc.StringParam(

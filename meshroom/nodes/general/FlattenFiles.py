@@ -12,7 +12,7 @@ class FlattenFiles(desc.InlineNode):
     list, for example before passing them to a node that expects a flat list.
     """
 
-    category = "Utils"
+    category = "Meshroom/Types"
 
     inputs = [
         desc.ListAttribute(

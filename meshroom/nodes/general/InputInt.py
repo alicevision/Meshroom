@@ -8,7 +8,7 @@ class InputInt(desc.InitNode, desc.InputNode):
     This node is an init node that receives an Integer.
     """
 
-    category = "Other"
+    category = "Meshroom/Inputs"
 
     inputs = [
         desc.IntParam(

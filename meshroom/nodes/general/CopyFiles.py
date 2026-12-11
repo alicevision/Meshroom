@@ -13,7 +13,7 @@ class CopyFiles(desc.Node, desc.OutputNode):
     size = desc.DynamicNodeSize("inputFiles")
     outputAttributes: ClassVar[List[str]] = ["output"]
 
-    category = "Export"
+    category = "Meshroom/Files"
     documentation = """
 This node allows to copy files into a specific folder.
 """

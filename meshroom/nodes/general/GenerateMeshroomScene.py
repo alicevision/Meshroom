@@ -20,7 +20,7 @@ class GenerateMeshroomScene(desc.Node):
     Generate a Meshroom camera tracking project and launch its computation.
     """
 
-    category = "Utils"
+    category = "Meshroom/Scenes"
 
     inputs = [
         desc.File(

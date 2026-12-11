@@ -97,7 +97,7 @@ class ComputeMeshroomScene(desc.CommandLineNode):
     """
 
     pythonExecutable = "python"
-    category = "Utils"
+    category = "Meshroom/Scenes"
     commandLine = "{node.nodeDesc.pythonExecutable} " + shlex.quote(str(_MESHROOM_BATCH))
 
     def __getSubmitters():

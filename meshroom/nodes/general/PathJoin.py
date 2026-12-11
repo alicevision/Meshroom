@@ -7,7 +7,7 @@ from meshroom.core import desc
 class PathJoin(desc.InlineNode):
     """ Join multiple paths """
     
-    category = "Other"
+    category = "Meshroom/Types"
 
     inputs = [
         desc.ListAttribute(

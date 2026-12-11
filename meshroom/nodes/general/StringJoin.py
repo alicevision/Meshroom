@@ -6,7 +6,7 @@ from meshroom.core import desc
 class StringJoin(desc.InlineNode):
     """ Join multiple strings using a given separator. """
 
-    category = "Utils"
+    category = "Meshroom/Types"
 
     inputs = [
         desc.ListAttribute(

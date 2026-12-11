@@ -8,7 +8,7 @@ from meshroom.core import desc
 class GetParentFolder(desc.InlineNode):
     """ Get the parent folder """
     
-    category = "Other"
+    category = "Meshroom/Types"
 
     inputs = [
         desc.File(

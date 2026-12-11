@@ -17,7 +17,7 @@ class GraphInput(desc.InitNode, desc.IONode):
         raise TypeError(f"'{cls.__name__}': GraphInput cannot be subclassed.")
 
     size = desc.StaticNodeSize(0)
-    category = "Utils"
+    category = "Meshroom/Graph"
 
     inputs = [
         desc.AnySet(
@@ -43,7 +43,7 @@ class GraphOutput(desc.InitNode, desc.IONode):
         raise TypeError(f"'{cls.__name__}': GraphOutput cannot be subclassed.")
 
     size = desc.StaticNodeSize(0)
-    category = "Utils"
+    category = "Meshroom/Graph"
 
     inputs = [
         desc.AnySet(

@@ -9,7 +9,7 @@ class InputFile(desc.InitNode, desc.InputNode):
     """
 This node is an init node that receives a File.
 """
-    category = "Other"
+    category = "Meshroom/Inputs"
 
     inputs = [
         desc.File(

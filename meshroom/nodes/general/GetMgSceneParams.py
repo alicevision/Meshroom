@@ -23,7 +23,7 @@ class GetMeshroomSceneParams(desc.CommandLineNode):
     - parameter inside a list: "listParamName[index]"
     """
 
-    category = "Utils"
+    category = "Meshroom/Scenes"
 
     pythonExecutable = "python"
     commandLine = ""

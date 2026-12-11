@@ -13,7 +13,7 @@ There are 2 modes of overrides:
 - **node_type** mode (`NODETYPE:param=value`): all nodes of the given type are overridden
     """
 
-    category = "Utils"
+    category = "Meshroom/Scenes"
 
     inputs = [
         desc.StringParam(

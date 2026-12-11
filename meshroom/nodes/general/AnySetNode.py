@@ -11,7 +11,7 @@ class AnySetNode(desc.InitNode):
     """
 
     size = desc.StaticNodeSize(0)
-    category = "Utils"
+    category = "Meshroom/Graph"
 
     inputs = [
         desc.AnySet(

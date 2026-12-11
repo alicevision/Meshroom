@@ -9,7 +9,7 @@ class InputString(desc.InitNode, desc.InputNode):
     """
 
     size = desc.StaticNodeSize(0)
-    category = "Other"
+    category = "Meshroom/Inputs"
 
     inputs = [
         desc.StringParam(

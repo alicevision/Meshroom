@@ -55,7 +55,8 @@ FocusScope {
             if (_currentScene) {
                 let vp = getViewpoint(_currentScene.selectedViewId)
                 if (vp) {
-                    return JSON.parse(vp.childAttribute("metadata").value)
+                    let metadataStr = vp.childAttribute("metadata").value
+                    return metadataStr ? JSON.parse(metadataStr) : {}
                 }
             }
             return {}

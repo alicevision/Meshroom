@@ -1352,6 +1352,16 @@ Page {
                     panel3dViewer.viewer3D.collection.showOnlyNode(node)
                 }
 
+                // Curve Editor - load the curves outputs, without raising the panel:
+                // it shares its tab group with the Graph Editor, where the node was double-clicked
+                if (node.isComputed) {
+                    for (var k = 0; k < node.attributes.count; k++) {
+                        var curveAttr = node.attributes.at(k)
+                        if (curveAttr.isOutput && curveAttr.enabled && curveAttr.isCurveDisplayable)
+                            workspaceView.viewInCurves(curveAttr, false)
+                    }
+                }
+
                 // Text viewer - open the first text output when the node has only text outputs
                 if (node.hasTextOutput && !node.hasImageOutput && !node.hasSequenceOutput && !node.has3DOutput) {
                     for (var j = 0; j < node.attributes.count; j++) {
@@ -1375,6 +1385,15 @@ Page {
                 workspaceView.viewerText.source = Filepath.stringToUrl(attribute.value)
             }
 
+            function viewInCurves(attribute, raise) {
+                // The Curve Editor is unavailable without the curveViewer plugin (QtAliceVision)
+                if (!curveEditorLoader.item)
+                    return false
+                if (raise)
+                    _dockLayout.raisePanel("curveEditor")
+                return curveEditorLoader.item.loadCurvesFile(Filepath.stringToUrl(attribute.value)) >= 0
+            }
+
             function viewIn3D(attribute, mouse) {
 
                 if (!panel3dViewer || (!attribute.node.has3DOutput && !attribute.node.hasAttribute("useBoundingBox"))) {
@@ -1395,6 +1414,10 @@ Page {
 
                 else if (attribute.is3dDisplayable) {
                     workspaceView.viewIn3D(attribute, mouse)
+                }
+
+                else if (attribute.isCurveDisplayable) {
+                    workspaceView.viewInCurves(attribute, true)
                 }
 
                 else if (attribute.isTextDisplayable) {

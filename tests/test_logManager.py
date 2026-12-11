@@ -6,7 +6,8 @@ from meshroom.core.node import fetchAndPrintLogFiles
 
 def test_fetchAndPrintLogFiles(tmp_path):
     oldLog = tmp_path / "0.log"
-    oldLog.write_text("old content\n")
+    # Longer than all the new content, so that the clear is seen whenever the file is read
+    oldLog.write_text("old content, longer than the new lines\n")
     newLog = tmp_path / "1.log"
     output = io.BytesIO()
 

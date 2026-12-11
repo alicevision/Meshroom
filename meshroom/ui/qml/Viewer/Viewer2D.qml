@@ -518,6 +518,8 @@ FocusScope {
             colorPickerVisible: {
                 return !displayPanoramaViewer.checked && !displayPhongLighting.checked
             }
+            // The Phong viewer never premultiplies its colors
+            unpremultiplyVisible: !displayPhongLighting.checked
 
             colorRGBA: {
                                        
@@ -662,6 +664,7 @@ FocusScope {
                                 "gamma": Qt.binding(function() { return hdrImageToolbar.gammaValue }),
                                 "gain": Qt.binding(function() { return hdrImageToolbar.gainValue }),
                                 "channelModeString": Qt.binding(function() { return hdrImageToolbar.channelModeValue }),
+                                "premultiply": Qt.binding(function() { return !hdrImageToolbar.unpremultiplyValue }),
                                 "isPrincipalPointsDisplayed": Qt.binding(function() { return lensDistortionImageToolbar.displayPrincipalPoint }),
                                 "surface.displayGrid":  Qt.binding(function() { return lensDistortionImageToolbar.visible && lensDistortionImageToolbar.displayGrid }),
                                 "surface.gridOpacity": Qt.binding(function() { return lensDistortionImageToolbar.opacityValue }),

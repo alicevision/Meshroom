@@ -257,7 +257,7 @@ class PipelineTemplates(QObject):
         self._groups = []
 
     def _readTemplates(self):
-        """ Read the metadata of the registered templates, sorted by key. """
+        """ Read the metadata of the registered templates, sorted by label. """
         templates = []
         for key in sorted(meshroom.core.pipelineTemplates.keys()):
             # A broken template file must not prevent the application from starting
@@ -284,6 +284,8 @@ class PipelineTemplates(QObject):
                 "icon": text("icon"),
                 "description": text("description"),
             })
+        # Sorted once, in the order the menus show them
+        templates.sort(key=lambda t: t["label"].lower())
         self._templates = templates
         self._names = [t["name"] for t in templates]
         self._byKey = {t["key"]: t for t in templates}
@@ -291,7 +293,7 @@ class PipelineTemplates(QObject):
 
     def _getTemplates(self) -> List[dict]:
         """ Return the templates as {"name", "key", "path", "label", "category", "color", "icon", "description"},
-        sorted by key.
+        sorted by label.
 
         The name is derived from the key, so it is unique; the label is the one of the template metadata, the name
         when it has none.

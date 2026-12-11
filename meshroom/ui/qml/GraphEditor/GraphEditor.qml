@@ -229,6 +229,20 @@ Item {
             property point spawnPosition
             property variant menuKeys: Object.keys(root.nodeTypesModel).concat(MeshroomApp.pipelineTemplates.names)
 
+            // Labels of the pipeline templates by name: a template is identified by its name in the menu, as it is unique
+            readonly property var pipelineLabels: {
+                let labels = {}
+                for (const template of MeshroomApp.pipelineTemplates.templates) {
+                    labels[template["name"]] = template["label"]
+                }
+                return labels
+            }
+
+            function itemLabel(item) {
+                // Text shown for a menu item: the label of a pipeline template, the node type otherwise
+                return pipelineLabels[item] || item
+            }
+
             function createNode(nodeType) {
                 // "nodeType" might be a pipeline (artificially added in the "Pipelines" category) instead of a node
                 // If it is not a pipeline to import, then it must be a node
@@ -361,9 +375,9 @@ Item {
                     font.pointSize: 8
                     padding: 3
 
-                    // Hide items that does not match the filter text
-                    visible: modelData.toLowerCase().indexOf(searchBar.text.toLowerCase()) > -1
-                    text: modelData
+                    // Hide items that does not match the filter text (a pipeline matches on its label or on its name)
+                    visible: [text, modelData].some(value => value.toLowerCase().indexOf(searchBar.text.toLowerCase()) > -1)
+                    text: newNodeMenu.itemLabel(modelData)
                     // Forward key events to the search bar to continue typing seamlessly
                     // even if this delegate took the activeFocus due to mouse hovering
                     Keys.forwardTo: [searchBar.textField]
@@ -381,6 +395,14 @@ Item {
                     Keys.priority: Keys.AfterItem
                     // Create node on mouse click
                     onClicked: newNodeMenu.createNode(modelData)
+
+                    ToolTip {
+                        // Full text of the item when it is elided (e.g. a long pipeline label), next to the menu
+                        visible: menuItemDelegate.hovered && menuItemDelegate.contentItem.implicitWidth > menuItemDelegate.contentItem.width
+                        text: menuItemDelegate.text
+                        x: menuItemDelegate.width
+                        y: 0
+                    }
 
                     states: [
                         State {

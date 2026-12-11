@@ -13,7 +13,8 @@ Menu {
     // Component used to create the items, exposing the item name as "modelData"
     property Component itemDelegate
 
-    title: tree ? tree.title : ""
+    // "&" marks a mnemonic in menu titles: double it to display it as is (e.g. "Import & Export")
+    title: tree ? tree.title.replace(/&/g, "&&") : ""
 
     readonly property var subCategories: tree ? Object.values(tree.menus).sort((a, b) => a.title.localeCompare(b.title)) : []
 

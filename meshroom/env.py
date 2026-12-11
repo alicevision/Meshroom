@@ -61,7 +61,7 @@ class EnvVar(Enum):
     MESHROOM_USER_PLUGINS_PATH = VarDefinition(str, "", "Paths to user plugins folders containing nodes, submitters and pipeline templates.")
     MESHROOM_NODES_PATH = VarDefinition(str, "", "Paths to set of nodes folders.")
     MESHROOM_SUBMITTERS_PATH = VarDefinition(str, "", "Paths to set of submitters folders.")
-    MESHROOM_PIPELINE_TEMPLATES_PATH = VarDefinition(str, "", "Paths to et of pipeline templates folders.")
+    MESHROOM_PIPELINE_TEMPLATES_PATH = VarDefinition(str, "", "Paths to set of pipeline templates folders.")
     MESHROOM_REZ_PLUGINS = VarDefinition(str, "", "List of Rez plugins, defined by the package name associated with the plugin's root path. "
                                                   "For example, 'packageA=/path/to/packageA/version/root'.")
     MESHROOM_USER_REZ_PLUGINS = VarDefinition(str, "", "List of user Rez plugins, defined by the package name associated with the plugin's root path. "
@@ -73,6 +73,8 @@ class EnvVar(Enum):
 
     # UI
     MESHROOM_CHECK_NEW_RELEASE = VarDefinition(bool, "True", "Check at startup on GitHub whether a newer Meshroom release is available.")
+    MESHROOM_BUSYINDICATOR_SHADER = VarDefinition(str, "meshroomBusyIndicator.frag.qsb", "File name of the compiled shader (.qsb) used for Meshroom's "
+                                                                                         "busy indicator, in meshroom/ui/qml/Controls/shaders/.")
 
 
     @staticmethod

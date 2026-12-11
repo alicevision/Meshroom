@@ -790,6 +790,7 @@ class MeshroomApp(QApplication):
     pipelineTemplates = Property(QObject, lambda self: self._pipelineTemplates, constant=True)
     # The recent project files with their info (see projectInfo.RecentProjects)
     recentProjects = Property(QObject, lambda self: self._recentProjects, constant=True)
+    busyIndicatorShader = Property(str, lambda self: EnvVar.get(EnvVar.MESHROOM_BUSYINDICATOR_SHADER), constant=True)
     recentTemplateFiles = Property("QVariantList", lambda self: self._recentTemplateFiles, notify=recentTemplateFilesChanged)
     recentImportedImagesFolders = Property("QVariantList", _recentImportedImagesFolders, notify=recentImportedImagesFoldersChanged)
     default8bitViewerEnabled = Property(bool, _default8bitViewerEnabled, constant=True)

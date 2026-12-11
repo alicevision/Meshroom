@@ -29,6 +29,11 @@ __pycache__
 !/meshroom/core/plugins/registries/*.json
 !/meshroom/ui/config/*.json
 
+# Shaders
+meshroom/ui/qml/Controls/shaders/*
+!meshroom/ui/qml/Controls/shaders/meshroomBusyIndicator.frag
+!meshroom/ui/qml/Controls/shaders/meshroomBusyIndicator.frag.qsb
+
 # datas or personal files
 /data
 /scripts

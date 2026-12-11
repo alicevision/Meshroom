@@ -42,7 +42,7 @@ BusyIndicator {
             property color faceColor: control.faceColor
             property color lightColor: control.lightColor
 
-            fragmentShader: "shaders/meshroomBusyIndicator.frag.qsb"
+            fragmentShader: "shaders/" + MeshroomApp.busyIndicatorShader
 
             UniformAnimator {
                 target: cube

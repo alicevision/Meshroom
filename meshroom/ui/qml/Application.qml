@@ -1464,7 +1464,40 @@ Page {
                             onTriggered: _currentScene.graph.forceUnlockNodes(_currentScene.getSelectedNodes())
                         }
                         Menu {
+                            title: "Auto Layout Method"
+
+                            Repeater {
+                                // In the order of GraphLayout.Method
+                                model: [
+                                    {"text": "Node Order", "toolTip": "One column per depth, filled in the order of the nodes"},
+                                    {"text": "Chains", "toolTip": "One column per depth, connected nodes kept on the same row"},
+                                    {"text": "Layered", "toolTip": "Minimizes the length and the crossings of the edges (ignores the Auto Layout Depth)"}
+                                ]
+                                MenuItem {
+                                    text: modelData.text
+                                    checkable: true
+                                    checked: GraphEditorSettings.layoutMethod === index
+                                    ToolTip.text: modelData.toolTip
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 200
+                                    onToggled: {
+                                        GraphEditorSettings.layoutMethod = index
+                                        // Restore the binding broken by the toggle
+                                        checked = Qt.binding(() => GraphEditorSettings.layoutMethod === index)
+                                    }
+                                }
+                            }
+                        }
+                        Binding {
+                            target: _currentScene ? _currentScene.layout : null
+                            property: "method"
+                            value: GraphEditorSettings.layoutMethod
+                        }
+
+                        Menu {
                             title: "Auto Layout Depth"
+                            // The layered method computes its own columns
+                            enabled: GraphEditorSettings.layoutMethod !== 2
 
                             MenuItem {
                                 id: autoLayoutMinimum

@@ -73,6 +73,8 @@ class EnvVar(Enum):
 
     # UI
     MESHROOM_CHECK_NEW_RELEASE = VarDefinition(bool, "True", "Check at startup on GitHub whether a newer Meshroom release is available.")
+    MESHROOM_BUSYINDICATOR_SHADER = VarDefinition(str, "meshroomBusyIndicator.frag.qsb", "File name of the compiled shader (.qsb) used for Meshroom's "
+                                                                                         "busy indicator, in meshroom/ui/qml/Controls/shaders/.")
 
 
     @staticmethod

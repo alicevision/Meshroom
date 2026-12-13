@@ -181,7 +181,7 @@ Rectangle {
                                     color: categoryBlock.block.color
                                 }
                                 Label {
-                                    text: (categoryBlock.block.name || "Other").toUpperCase()
+                                    text: categoryBlock.block.name.toUpperCase()
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     font.letterSpacing: 0.7

@@ -302,10 +302,11 @@ Item {
                     current.items.push(name)
                 }
 
-                // Add a "Pipelines" category, filled with the list of templates to create pipelines from the menu
-                if (MeshroomApp.pipelineTemplates.names.length > 0) {
-                    let pipelines = getSubCategory(tree, "Pipelines")
-                    pipelines.items = pipelines.items.concat(MeshroomApp.pipelineTemplates.names)
+                // Add a "Pipelines" category, filled with the templates in a sub-category per template category
+                // to create pipelines from the menu
+                for (const template of MeshroomApp.pipelineTemplates.templates) {
+                    const pipelines = getSubCategory(tree, "Pipelines")
+                    getSubCategory(pipelines, template["category"]).items.push(template["name"])
                 }
 
                 return tree

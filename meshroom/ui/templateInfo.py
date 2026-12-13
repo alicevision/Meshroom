@@ -22,6 +22,8 @@ MATERIAL_ICONS = list(readMaterialIcons())
 # Built-in category colors ({category name: "#RRGGBB"}), matched case-insensitively
 CATEGORY_COLORS_FILE = os.path.join(meshroomFolder, "ui", "config", "templateCategoryColors.json")
 
+# Category of the templates that have none, shown last
+DEFAULT_CATEGORY = "Other"
 UNCATEGORIZED_COLOR = "#6A6C71"
 # Icons listed while nothing is searched, relevant to pipelines (those missing from MaterialIcons are skipped)
 DEFAULT_ICONS = (
@@ -69,20 +71,20 @@ def categoryColor(name: Optional[str], colors: Optional[Dict[str, str]] = None) 
     """ Return the color of the category `name`.
 
     Args:
-        name: the category name; empty or None for an uncategorised template.
+        name: the category name; empty, None or DEFAULT_CATEGORY for an uncategorised template.
         colors: the built-in colors {category name: color}, looked up case-insensitively first.
 
     Returns:
-        str: the color from `colors` if listed, otherwise the color hashed from the lower-case name.
+        str: the color from `colors` if listed, UNCATEGORIZED_COLOR for an uncategorised template, otherwise the color
+             hashed from the lower-case name.
     """
-    name = (name or "").strip()
-    if not name:
-        return UNCATEGORIZED_COLOR
-    lowerName = name.lower()
+    lowerName = (name or "").strip().lower()
     for key, color in (colors or {}).items():
         if key.strip().lower() == lowerName:
             return color
-    return hashedCategoryColor(name)
+    if lowerName in ("", DEFAULT_CATEGORY.lower()):
+        return UNCATEGORIZED_COLOR
+    return hashedCategoryColor(lowerName)
 
 
 def mergeCategories(*categoryLists: Iterable[str]) -> List[str]:
@@ -99,15 +101,15 @@ def mergeCategories(*categoryLists: Iterable[str]) -> List[str]:
 def groupByCategory(templates: Iterable[dict], builtinCategories: Iterable[str]) -> List[dict]:
     """ Group the `templates` ({"name", "category", "color", ...}) by category, case-insensitively.
 
-    Categories are sorted with the `builtinCategories` first in their order (and spelling), then the others by name, and the
-    uncategorised templates last. Templates are sorted by "label" (or "name" without label).
+    Categories are sorted with the `builtinCategories` first in their order (and spelling), then the others by name, and
+    DEFAULT_CATEGORY last, with the uncategorised templates. Templates are sorted by "label" (or "name" without label).
 
     Returns:
-        list: [{"name": category name ("" for uncategorised), "color": its color, "templates": [template, ...]}]
+        list: [{"name": category name, "color": its color, "templates": [template, ...]}]
     """
     groups = {}
     for template in templates:
-        category = (template.get("category") or "").strip()
+        category = (template.get("category") or "").strip() or DEFAULT_CATEGORY
         groups.setdefault(category.lower(), {"name": category, "color": template.get("color", UNCATEGORIZED_COLOR),
                                              "templates": []})["templates"].append(template)
     builtinNames = [c.strip() for c in builtinCategories]
@@ -115,10 +117,12 @@ def groupByCategory(templates: Iterable[dict], builtinCategories: Iterable[str])
     for key, group in groups.items():
         if key in builtin:
             group["name"] = builtinNames[builtin.index(key)]
+        elif key == DEFAULT_CATEGORY.lower():
+            group["name"] = DEFAULT_CATEGORY
 
     def categoryKey(key):
-        if not key:
-            return (2, 0, "")
+        if key == DEFAULT_CATEGORY.lower():
+            return (2, 0, key)
         if key in builtin:
             return (0, builtin.index(key), key)
         return (1, 0, key)
@@ -274,13 +278,14 @@ class PipelineTemplates(QObject):
 
             # e.g: the template "panoramaHdr" is named "Panorama Hdr"
             name = defaultTemplateLabel(key)
+            category = text("category") or DEFAULT_CATEGORY
             templates.append({
                 "name": name,
                 "key": key,
                 "path": meshroom.core.pipelineTemplates[key],
                 "label": text("label") or name,
-                "category": text("category"),
-                "color": self.categoryColor(text("category")),
+                "category": category,
+                "color": self.categoryColor(category),
                 "icon": text("icon"),
                 "description": text("description"),
             })
@@ -323,8 +328,12 @@ class PipelineTemplates(QObject):
 
     @Slot(result="QVariantList")
     def categories(self) -> List[str]:
-        """ Return the categories offered for a template: the built-in ones, then those of the templates by name. """
-        usedCategories = sorted(t["category"] for t in self._getTemplates())
+        """ Return the categories offered for a template: the built-in ones, then those of the templates by name.
+
+        DEFAULT_CATEGORY is not offered: it is the category of the templates saved without one.
+        """
+        usedCategories = sorted(t["category"] for t in self._getTemplates()
+                                if t["category"].lower() != DEFAULT_CATEGORY.lower())
         return mergeCategories(self._categoryColors.keys(), usedCategories)
 
     @Slot(int, "QVariantList", result="QVariantList")

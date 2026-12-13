@@ -30,6 +30,7 @@ def test_uncategorized_color():
     assert templateInfo.categoryColor("") == templateInfo.UNCATEGORIZED_COLOR
     assert templateInfo.categoryColor(None) == templateInfo.UNCATEGORIZED_COLOR
     assert templateInfo.categoryColor("   ") == templateInfo.UNCATEGORIZED_COLOR
+    assert templateInfo.categoryColor(" other ") == templateInfo.UNCATEGORIZED_COLOR
 
 
 def test_load_category_colors(tmp_path):
@@ -88,6 +89,7 @@ def test_search_icons():
 def test_group_by_category_sorts_builtin_then_others_then_uncategorised():
     templates = [
         {"name": "Zeta", "category": "Custom"},
+        {"name": "Misc", "category": " other "},
         {"name": "Loose"},
         {"name": "Tracking", "category": "Camera Tracking"},
         {"name": "Draft", "category": "photogrammetry"},
@@ -95,8 +97,10 @@ def test_group_by_category_sorts_builtin_then_others_then_uncategorised():
         {"name": "Alpha", "category": "Photogrammetry", "label": "Zoom"},
     ]
     groups = templateInfo.groupByCategory(templates, ["Photogrammetry", "Camera Tracking"])
-    assert [g["name"] for g in groups] == ["Photogrammetry", "Camera Tracking", "Custom", ""]
+    assert [g["name"] for g in groups] == ["Photogrammetry", "Camera Tracking", "Custom", "Other"]
     assert [t["name"] for t in groups[0]["templates"]] == ["Draft", "Photogrammetry", "Alpha"]
+    # The uncategorised templates are merged with those of the default category, spelled as DEFAULT_CATEGORY
+    assert [t["name"] for t in groups[-1]["templates"]] == ["Loose", "Misc"]
 
 
 def _categories(*counts):
@@ -180,7 +184,7 @@ def test_pipeline_templates_read_once_with_their_metadata(registeredTemplates):
         "description": ""}
     # Without metadata (or with a broken file), the label is the name derived from the key
     assert model.template("panoramaHdr")["label"] == "Panorama Hdr"
-    assert model.template("broken")["category"] == ""
+    assert model.template("broken")["category"] == templateInfo.DEFAULT_CATEGORY
     assert model.template("unknown") is None
     assert model.template("broken")["color"] == templateInfo.UNCATEGORIZED_COLOR
     # Built-in categories first
@@ -198,8 +202,8 @@ def test_pipeline_templates_read_once_with_their_metadata(registeredTemplates):
     assert changes == [True]
     assert model.template("newOne")["color"] == "#A3A5AA"
     assert len(reads) == 7
-    assert [g["name"] for g in model.categoryGroups] == ["Utilities", "Photogrammetry", ""]
-    assert [[b["name"] for b in row] for row in model.layoutCategories(3, [])] == [["Utilities", "Photogrammetry", ""]]
+    assert [g["name"] for g in model.categoryGroups] == ["Utilities", "Photogrammetry", "Other"]
+    assert [[b["name"] for b in row] for row in model.layoutCategories(3, [])] == [["Utilities", "Photogrammetry", "Other"]]
 
 
 

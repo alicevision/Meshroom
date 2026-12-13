@@ -716,20 +716,10 @@ Page {
                 Menu {
                     id: newPipelineMenu
                     title: "New Pipeline"
-                    enabled: newPipelineMenuItems.model !== undefined && newPipelineMenuItems.model.length > 0
-                    property int maxWidth: 1000
-                    property int fullWidth: {
-                        var result = 0;
-                        for (var i = 0; i < count; ++i) {
-                            var item = itemAt(i)
-                            result = Math.max(item.implicitWidth + item.padding * 2, result)
-                        }
-                        return result;
-                    }
-                    implicitWidth: fullWidth
-                    Repeater {
-                        id: newPipelineMenuItems
-                        model: MeshroomApp.pipelineTemplates.templates
+                    enabled: MeshroomApp.pipelineTemplates.templates.length > 0
+                    // Entry creating a new project from a template, exposed as "modelData"
+                    Component {
+                        id: newPipelineItemComponent
                         MenuItem {
                             onTriggered: ensureSaved(function() {
                                 _currentScene.new(modelData["key"])
@@ -740,19 +730,37 @@ Page {
                                 id: fileTextMetrics
                                 text: modelData["label"]
                                 elide: Text.ElideLeft
-                                elideWidth: newPipelineMenu.maxWidth
+                                elideWidth: 1000
                             }
 
-                            ToolTip {
-                                id: toolTip
+                            ToolTip.delay: 200
+                            ToolTip.text: modelData["path"]
+                            ToolTip.visible: hovered
+                        }
+                    }
 
-                                delay: 200
-                                text: modelData["path"]
-                                visible: hovered
-                                x: newPipelineMenu.implicitWidth
-                                y: newPipelineMenuItems.implicitHeight
+                    // One sub-menu per template category
+                    Instantiator {
+                        model: MeshroomApp.pipelineTemplates.categoryGroups
+                        delegate: Menu {
+                            // "&" marks a mnemonic in menu titles: double it to display it as is (e.g. "HDR & Panorama")
+                            title: modelData["name"].replace(/&/g, "&&")
+                            // As wide as its longest entry
+                            implicitWidth: {
+                                var result = 0;
+                                for (var i = 0; i < count; ++i) {
+                                    var item = itemAt(i)
+                                    result = Math.max(item.implicitWidth + item.padding * 2, result)
+                                }
+                                return result;
+                            }
+                            Repeater {
+                                model: modelData["templates"]
+                                delegate: newPipelineItemComponent
                             }
                         }
+                        onObjectAdded: (index, object) => newPipelineMenu.insertMenu(index, object)
+                        onObjectRemoved: (index, object) => newPipelineMenu.removeMenu(object)
                     }
                 }
                 Action {

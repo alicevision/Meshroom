@@ -191,3 +191,23 @@ def test_attribute_isText_by_description_semantic():
 
     # Then
     assert n0.input.isTextDisplayable
+
+
+def test_attribute_isCurve_by_description_semantic():
+    """
+    Check that an attribute with semantic 'curves' is displayable in the Curve Editor, and not as text
+    """
+
+    # Given
+    g = Graph('')
+    n0 = g.addNewNode('Ls', input='')
+    n0.input.value = "statistics.json"
+    assert not n0.input.isCurveDisplayable
+    assert n0.input.isTextDisplayable
+
+    # When
+    n0.input.desc._semantic = "curves"
+
+    # Then
+    assert n0.input.isCurveDisplayable
+    assert not n0.input.isTextDisplayable

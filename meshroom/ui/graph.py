@@ -22,6 +22,7 @@ from PySide6.QtCore import (
     QPoint,
     QItemSelectionModel,
     QItemSelection,
+    QSettings,
 )
 
 from meshroom.core import sessionUid
@@ -38,6 +39,7 @@ from meshroom.core.submitter import jobManager
 from meshroom.core.node import NodeChunk, Node, Status, ExecMode, CompatibilityNode, BackdropNode, Position
 from meshroom.core import submitters, MrNodeType
 from meshroom.ui import commands
+from meshroom.ui.graphLayout import backdrops, chains, layered, nodeOrder
 from meshroom.ui.templateInfo import updatedTemplateInfo
 from meshroom.ui.utils import makeProperty
 
@@ -296,6 +298,12 @@ class GraphLayout(QObject):
     GraphLayout provides auto-layout features to a UIGraph.
     """
 
+    class Method(Enum):
+        """ Defines available methods to layout the graph automatically. """
+        NodeOrder = 0  # one column per depth, filled in the order of the nodes
+        Chains = 1  # one column per depth, chains of connected nodes kept on the same row
+        Layered = 2  # layered layout minimizing the length and the crossings of the edges
+
     class DepthMode(Enum):
         """ Defines available node depth mode to layout the graph automatically. """
         MinDepth = 0  # use node minimal depth
@@ -311,6 +319,9 @@ class GraphLayout(QObject):
         super().__init__(graph)
         self.graph = graph
         self._depthMode = GraphLayout.DepthMode.MaxDepth
+        # Read the method chosen in the Graph Editor from the settings, as graphs may be laid out before the UI is ready
+        self._method = GraphLayout.Method.Layered
+        self.setMethod(QSettings().value("GraphEditor/layoutMethod", self._method.value, type=int))
         self._nodeWidth = 160  # implicit node width
         self._nodeHeight = 120   # implicit node height
         self._gridSpacing = 40  # column/line spacing between nodes
@@ -330,30 +341,76 @@ class GraphLayout(QObject):
             return
         fromIndex = self.graph.nodes.indexOf(fromNode) if fromNode else 0
         toIndex = self.graph.nodes.indexOf(toNode) if toNode else self.graph.nodes.count - 1
+        self.layoutNodes([self.graph.nodes.at(i) for i in range(fromIndex, toIndex + 1)], startX, startY)
 
-        def getDepth(n):
-            return getattr(n, self._depthAttribute[self._depthMode])
+    def layoutNodes(self, nodes, startX=0, startY=0):
+        """
+        Perform auto-layout of the given nodes, starting from (startX, startY) position: the other nodes do not move.
 
-        maxDepth = max([getDepth(n) for n in self.graph.nodes.values()])
-        grid = [[] for _ in range(maxDepth + 1)]
+        Args:
+            nodes (list of BaseNode): the nodes to lay out, in the order of the graph
+            startX (int): start position x coordinate
+            startY (int): start position y coordinate
+        """
+        # Backdrops are not laid out: they follow the nodes they contain
+        nodes = [n for n in nodes if not n.isBackdropNode]
+        if not nodes:
+            return
+        edges = [(e.src.node, e.dst.node) for e in self.graph.graph.edges]
+        if self._method is GraphLayout.Method.Layered:
+            names = {node.name: node for node in nodes}
+            positions = layered.computePositions(list(names), [(src.name, dst.name) for src, dst in edges],
+                                                 self._nodeWidth, self._nodeHeight, self._gridSpacing)
+            positions = {names[name]: position for name, position in positions.items()}
+        else:
+            def getDepth(n):
+                return getattr(n, self._depthAttribute[self._depthMode])
 
-        # Retrieve reference depth from start node
-        zeroDepth = getDepth(self.graph.nodes.at(fromIndex)) if fromIndex > 0 else 0
-        for i in range(fromIndex, toIndex + 1):
-            n = self.graph.nodes.at(i)
-            grid[getDepth(n) - zeroDepth].append(n)
+            # The first column is the one of the smallest depth of the nodes
+            zeroDepth = min(getDepth(n) for n in nodes)
+            columns = {n: getDepth(n) - zeroDepth for n in nodes}
+            if self._method is GraphLayout.Method.Chains:
+                rows = chains.computeRows(nodes, columns, edges)
+            else:
+                rows = nodeOrder.computeRows(nodes, columns)
+            positions = {n: (columns[n] * (self._nodeWidth + self._gridSpacing),
+                             rows[n] * (self._nodeHeight + self._gridSpacing)) for n in nodes}
+
+        positions = {n: (startX + round(x), startY + round(y)) for n, (x, y) in positions.items()}
+        rects = {n: (n.x, n.y, n.nodeWidth, n.nodeHeight) if n.isBackdropNode else self._rect(n.x, n.y)
+                 for n in self.graph.nodes.values()}
+        backdropContents = backdrops.findContents([n for n in rects if n.isBackdropNode], rects)
 
         with self.graph.groupedGraphModification("Graph Auto-Layout"):
-            for x, line in enumerate(grid):
-                for y, node in enumerate(line):
-                    px = startX + x * (self._nodeWidth + self._gridSpacing)
-                    py = startY + y * (self._nodeHeight + self._gridSpacing)
-                    self.graph.moveNode(node, Position(px, py))
+            for node, (x, y) in positions.items():
+                self.graph.moveNode(node, Position(x, y))
+            # Keep in each backdrop the nodes it contained
+            movedRects = {n: self._rect(x, y) for n, (x, y) in positions.items()}
+            for backdrop, (x, y, width, height) in backdrops.fitToContents(backdropContents, rects, movedRects).items():
+                self.graph.resizeAndMoveNode(backdrop, width, height, QPoint(x, y))
+
+    def _rect(self, x, y):
+        """ Return the rectangle of a node located at (x, y), as (x, y, width, height). """
+        return x, y, self._nodeWidth, self._nodeHeight
 
     @Slot()
     def reset(self):
         """ Perform auto-layout on the whole graph. """
         self.autoLayout()
+
+    @Slot()
+    def autoLayoutSelection(self):
+        """
+        Perform auto-layout on the selected nodes if several are selected, on the whole graph otherwise.
+        The selected nodes are laid out from the top left corner of the area they occupy.
+        """
+        selection = set(self.graph.getSelectedNodes())
+        nodes = [n for n in self.graph.nodes.values() if n in selection and not n.isBackdropNode]
+        if len(nodes) < 2:
+            self.reset()
+            return
+        x, y, _, _ = self.positionBoundingBox(nodes)
+        self.layoutNodes(nodes, x, y)
 
     def positionBoundingBox(self, nodes=None):
         """
@@ -404,6 +461,14 @@ class GraphLayout(QObject):
             return
         self._depthMode = mode
 
+    def setMethod(self, method):
+        """ Set the auto-layout method to use: unknown values are ignored. """
+        if method in [m.value for m in GraphLayout.Method] and method != self._method.value:
+            self._method = GraphLayout.Method(method)
+            self.methodChanged.emit()
+
+    methodChanged = Signal()
+    method = Property(int, lambda self: self._method.value, setMethod, notify=methodChanged)
     depthModeChanged = Signal()
     depthMode = Property(int, lambda self: self._depthMode.value, setDepthMode, notify=depthModeChanged)
     nodeHeightChanged = Signal()

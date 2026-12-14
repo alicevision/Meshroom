@@ -2,7 +2,7 @@ REM Windows
 REM Add the aliceVision and qtPlugins folders with the binaries to this directory
 
 set MESHROOM_INSTALL_DIR=%CD%
-set PYTHONPATH=%CD%
+set PYTHONPATH=%CD%;%PYTHONPATH%
 
 REM # Development options
 REM set MESHROOM_OUTPUT_QML_WARNINGS=1

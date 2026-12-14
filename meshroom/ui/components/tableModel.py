@@ -55,7 +55,7 @@ class ObjectTableModel(QAbstractTableModel):
         cell = self._cellObject(0, section)
         return cell.property("label") if cell is not None else None
 
-    @Slot(int, result=QObject)
+    @Slot(int, result="QVariant")
     def rowObject(self, row):
         if row < 0 or row >= self.rowCount():
             return None

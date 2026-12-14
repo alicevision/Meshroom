@@ -1157,7 +1157,7 @@ class Scene(UIGraph):
         allIntrinsicIds = [i.intrinsicId.value for i in self._cameraInit.intrinsics.value]
         return viewpoint.intrinsicId.value in allIntrinsicIds
 
-    @Slot(QObject, result=QObject)
+    @Slot(QObject, result="QVariant")
     def getIntrinsic(self, viewpoint):
         """
         Get the intrinsic attribute associated to 'viewpoint' based on its intrinsicId.

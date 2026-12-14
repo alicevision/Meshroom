@@ -498,8 +498,11 @@ jobs:
             shift
             test -s "$archive"
             if [ "$RUNNER_OS" = "Windows" ]; then
-              unzip -tq "$archive"
-              listing=$(unzip -Z1 "$archive")
+              # 7z, as for creating the archive: unzip is not on the Windows runner images since 20261207
+              7z t -bd "$archive" > /dev/null
+              # Technical listing: one "Path = " line per entry after the "----------" separator (the lines
+              # before it describe the archive itself), with Windows separators and line endings
+              listing=$(7z l -slt -bd "$archive" | tr -d '\r' | sed -n '/^----------$/,$ s/^Path = //p' | tr '\\' '/')
             else
               listing=$(tar -tzf "$archive")
             fi
@@ -530,7 +533,7 @@ jobs:
             done
           fi
           verifyArchive "$ARCHIVE" "Meshroom${EXE}" "${MSVC_RUNTIME[@]}"
-          if grep -qE "^${OUTPUT_DIR}/(aliceVision|qtPlugins|python)/" <<< "$LISTING"; then
+          if grep -qE "^${OUTPUT_DIR}/(aliceVision|qtPlugins|python)(/|$)" <<< "$LISTING"; then
             echo "::error title=Build binary::${ARCHIVE} must not contain AliceVision, QtAliceVision or Python"
             exit 1
           fi

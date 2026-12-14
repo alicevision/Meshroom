@@ -343,19 +343,32 @@ Item {
             }
         ]
 
+        // Mouse area driving the current drag, or null: while it drags, the system cursor is hidden and
+        // dragCursor is drawn instead, rendered in the same frame as the 3D view so the dragged object stays under it
+        readonly property var draggingArea: boxControlMouseArea.enabled && boxControlMouseArea.dragging ? boxControlMouseArea
+                                          : freeViewMouseArea.enabled && freeViewMouseArea.dragging ? freeViewMouseArea
+                                          : sfmViewMouseArea.enabled && sfmViewMouseArea.dragging ? sfmViewMouseArea
+                                          : null
+        // Set on every mouse area: the cursor comes from the topmost one under the mouse
+        readonly property int mouseCursorShape: draggingArea ? Qt.BlankCursor : Qt.ArrowCursor
+
         FreeViewMouseArea {
+            id: freeViewMouseArea
             anchors.fill: parent
             enabled: collection.selectedSfmDataObject === null
             sceneView: sceneView
             zoomSpeed: collection.zoomSpeed
             focusTarget: root
+            cursorShape: sceneView.mouseCursorShape
         }
 
         SfmViewMouseArea {
+            id: sfmViewMouseArea
             anchors.fill: parent
             enabled: collection.selectedSfmDataObject !== null
             sceneView: sceneView
             focusTarget: root
+            cursorShape: sceneView.mouseCursorShape
         }
 
         // Declared last to sit on top of the other mouse areas: presses outside the gizmo fall through to them
@@ -366,8 +379,23 @@ Item {
             sceneView: sceneView
             boxLayer: boxControlLayer
             focusTarget: root
+            cursorShape: sceneView.mouseCursorShape
 
             onEditFinished: (type) => meshingBoundingBox.commit(type)
+        }
+
+        // Clipped so that nothing is drawn outside the viewer when dragging beyond its edges
+        Item {
+            anchors.fill: parent
+            clip: true
+
+            DragCursor {
+                id: dragCursor
+                visible: sceneView.draggingArea !== null
+                // mouseX/mouseY are updated by the same mouse move as the dragged object
+                x: sceneView.draggingArea ? sceneView.draggingArea.mouseX : 0
+                y: sceneView.draggingArea ? sceneView.draggingArea.mouseY : 0
+            }
         }
     }
 

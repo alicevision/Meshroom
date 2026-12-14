@@ -18,6 +18,7 @@ LoadingRemoveButton 1.0 LoadingRemoveButton.qml
 PropertySlider 1.0 PropertySlider.qml
 PropertyComboBox 1.0 PropertyComboBox.qml
 DragMouseArea 1.0 DragMouseArea.qml
+DragCursor 1.0 DragCursor.qml
 FreeViewMouseArea 1.0 FreeViewMouseArea.qml
 SfmViewMouseArea 1.0 SfmViewMouseArea.qml
 BoxControlMouseArea 1.0 BoxControlMouseArea.qml

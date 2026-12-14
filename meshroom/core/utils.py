@@ -5,7 +5,9 @@ COLORSPACES = ["AUTO", "sRGB", "rec709", "Linear", "ACES2065-1", "ACEScg", "Line
                "Log3G10 REDWideGamutRGB", "Linear Venice S-Gamut3.Cine", "S-Log3 Venice S-Gamut3.Cine", "no_conversion"]
 
 DESCRIBER_TYPES = ["sift", "sift_float", "sift_upright", "dspsift", "akaze", "akaze_liop", "akaze_mldb", "cctag3",
-                   "cctag4", "sift_ocv", "akaze_ocv", "tag16h5", "survey", "roma", "unknown"]
+                   "cctag4", "sift_ocv", "akaze_ocv", "tag16h5", "tag25h9", "tag36h11", "tagCircle21h7",
+                   "tagStandard41h12", "aruco4x4_50", "aruco5x5_100", "aruco6x6_250", "aruco_original",
+                   "aruco_mip36h12", "survey", "roma", "unknown"]
 
 EXR_STORAGE_DATA_TYPE = ["float", "half", "halfFinite", "auto"]
 

@@ -45,4 +45,11 @@ MouseArea {
             draggingRight = false
         }
     }
+
+    // The mouse grab was taken away (disabled area, popup, window losing focus...): no release follows
+    onCanceled: {
+        draggingLeft = false
+        draggingMiddle = false
+        draggingRight = false
+    }
 }

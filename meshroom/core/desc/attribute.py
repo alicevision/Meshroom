@@ -67,6 +67,20 @@ the parameter has been set by the user (None is a valid parameter passed value)
 """
 _setParamSentinel = object()
 
+
+def _cloneField(fieldValue):
+    """ Return a copy of a description field: child descriptions are cloned, containers are copied. """
+    if isinstance(fieldValue, Attribute):
+        return fieldValue.clone()
+    if isinstance(fieldValue, list):
+        return [_cloneField(item) for item in fieldValue]
+    if isinstance(fieldValue, tuple):
+        return tuple(_cloneField(item) for item in fieldValue)
+    if isinstance(fieldValue, dict):
+        return {key: _cloneField(item) for key, item in fieldValue.items()}
+    return fieldValue
+
+
 class Attribute(BaseObject):
     """
     """
@@ -160,20 +174,21 @@ class Attribute(BaseObject):
         return self._validators
 
     def clone(self):
-        return self.__class__(
-                name=self.name,
-                label=self.label,
-                description=self.description,
-                value=self.value,
-                advanced=self.advanced,
-                semantic=self.semantic,
-                commandLineGroup=self.commandLineGroup,
-                enabled=self.enabled,
-                invalidate=self.invalidate,
-                visible=self.visible,
-                exposed=self.exposed,
-                validators=self.validators
-            )
+        """
+        Return an independent copy of this description, keeping all of its settings.
+
+        The copy is made field by field rather than by calling the constructor, so that a setting added to a
+        description is kept without having to update a clone() override. Child descriptions are cloned
+        recursively, and lists, tuples and dicts are copied so that the copy can be modified without affecting the source.
+        """
+        cloned = self.__class__.__new__(self.__class__)
+        BaseObject.__init__(cloned)
+        # Fields created by the base object itself (e.g. its 'destroyed' signal) belong to the new object
+        ownFields = set(cloned.__dict__)
+        for key, fieldValue in self.__dict__.items():
+            if key not in ownFields:
+                cloned.__dict__[key] = _cloneField(fieldValue)
+        return cloned
 
     def asDict(self):
         serializedData = {
@@ -306,23 +321,6 @@ class ListAttribute(Attribute):
             return self._elementDesc.matchDescription(value[0], strict)
         return True
 
-    def clone(self):
-        return self.__class__(elementDesc=self.elementDesc.clone(),
-                              name=self.name,
-                              label=self.label,
-                              description=self.description,
-                              commandLineGroup=self.commandLineGroup,
-                              advanced=self.advanced,
-                              semantic=self.semantic,
-                              enabled=self.enabled,
-                              joinChar=self.joinChar,
-                              visible=self.visible,
-                              exposed=self.exposed,
-                              value=self.value,
-                              uidIgnoreValueIfEmpty=self._uidIgnoreValueIfEmpty,
-                              validators=self.validators
-                              )
-
     # Override
     def asDict(self):
         serializedData = super().asDict()
@@ -450,21 +448,6 @@ class GroupAttribute(Attribute):
             allInvalidations.append(desc.invalidate)
         return allInvalidations
 
-    def clone(self):
-        return self.__class__(items=[item.clone() for item in self._items],
-                              name=self.name,
-                              label=self.label,
-                              description=self.description,
-                              commandLineGroup=self.commandLineGroup,
-                              advanced=self.advanced,
-                              semantic=self.semantic,
-                              enabled=self.enabled,
-                              joinChar=self.joinChar,
-                              brackets=self.brackets,
-                              visible=self.visible,
-                              exposed=self.exposed,
-                              validators=self.validators)
-
     # Override
     def asDict(self):
         serializedData = super().asDict()
@@ -499,25 +482,6 @@ class Param(Attribute):
                                     enabled=enabled, invalidate=invalidate, semantic=semantic,
                                     uidIgnoreValue=uidIgnoreValue, visible=visible, exposed=exposed, validators=validators)
 
-    #Override
-    def clone(self):
-        return self.__class__(
-                name=self.name,
-                label=self.label,
-                description=self.description,
-                value=self.value,
-                advanced=self.advanced,
-                semantic=self.semantic,
-                commandLineGroup=self.commandLineGroup,
-                enabled=self.enabled,
-                keyable=self.keyable,
-                keyType=self.keyType,
-                invalidate=self.invalidate,
-                visible=self.visible,
-                exposed=self.exposed,
-                validators=self.validators
-            )
-
 
 class File(Attribute):
     """
@@ -550,8 +514,6 @@ class File(Attribute):
             return self.name, ValueTypeErrors.TYPE
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        return Attribute.clone(self)
 
 class BoolParam(Param):
     """
@@ -608,14 +570,6 @@ class AutoValueMixin:
             return False
         return True
 
-    #Override
-    def clone(self):
-        cloned = super().clone()
-        cloned._autoValue = self._autoValue
-        cloned._autoLabel = self._autoLabel
-        cloned._autoIcon = self._autoIcon
-        return cloned
-
 
 class IntParam(AutoValueMixin, Param):
     """
@@ -660,12 +614,6 @@ class IntParam(AutoValueMixin, Param):
         if (self.range and not all([isinstance(r, int) for r in self.range])):
             return self.name, ValueTypeErrors.RANGE
         return "", ValueTypeErrors.NONE
-
-    # Override
-    def clone(self):
-        clone = super().clone()
-        clone._range = list(self._range)
-        return clone
 
     # Override
     def asDict(self):
@@ -723,12 +671,6 @@ class FloatParam(AutoValueMixin, Param):
         return "", ValueTypeErrors.NONE
 
     # Override
-    def clone(self):
-        clone = super().clone()
-        clone._range = list(self._range)
-        return clone
-
-    # Override
     def asDict(self):
         serializedData = super().asDict()
         serializedData['range'] = list(self._range)
@@ -766,21 +708,6 @@ class PushButtonParam(Param):
 
     def checkValueTypes(self):
         return "", ValueTypeErrors.NONE
-
-    def clone(self):
-        return self.__class__(
-            name=self.name,
-            label=self.label,
-            description=self.description,
-            commandLineGroup=self.commandLineGroup,
-            advanced=self.advanced,
-            enabled=self.enabled,
-            invalidate=self.invalidate,
-            semantic=self.semantic,
-            visible=self.visible,
-            exposed=self.exposed,
-            validators=self.validators
-        )
 
     # Override
     def shortDesc(self) -> dict:
@@ -881,15 +808,6 @@ class ChoiceParam(Param):
 
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        clone = Attribute.clone(self)
-        clone._values = list(self._values)
-        clone._exclusive = self._exclusive
-        clone._valueType = self._valueType
-        clone._saveValuesOverride = self._saveValuesOverride
-        clone._joinChar = self._joinChar
-        return clone
-
     # Override
     def asDict(self):
         serializedData = super().asDict()
@@ -940,10 +858,6 @@ class StringParam(Param):
             return self.name, ValueTypeErrors.TYPE
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        cloned = Attribute.clone(self)
-        cloned._uidIgnoreValue = self._uidIgnoreValue
-        return cloned
 
 class ColorParam(Param):
     """
@@ -975,8 +889,6 @@ class ColorParam(Param):
             return self.name, ValueTypeErrors.TYPE
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        return Attribute.clone(self)
 
 class Flow(Attribute):
     """

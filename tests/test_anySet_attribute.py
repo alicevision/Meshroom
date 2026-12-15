@@ -822,8 +822,49 @@ def test_duplicated_choice_keeps_values():
 
 
 def test_clone_keeps_number_ranges():
-    assert desc.IntParam(name="i", value=1, range=(0, 10, 1)).clone().range == [0, 10, 1]
-    assert desc.FloatParam(name="f", value=0.5, range=(0.0, 1.0, 0.1)).clone().range == [0.0, 1.0, 0.1]
+    assert list(desc.IntParam(name="i", value=1, range=(0, 10, 1)).clone().range) == [0, 10, 1]
+    assert list(desc.FloatParam(name="f", value=0.5, range=(0.0, 1.0, 0.1)).clone().range) == [0.0, 1.0, 0.1]
+
+
+def _descFields(attributeDesc):
+    """ Return the fields of a description, with the child descriptions replaced by their own fields. """
+    def convert(fieldValue):
+        if isinstance(fieldValue, desc.Attribute):
+            return _descFields(fieldValue)
+        if isinstance(fieldValue, (list, tuple)):
+            return [convert(item) for item in fieldValue]
+        if isinstance(fieldValue, dict):
+            return {key: convert(item) for key, item in fieldValue.items()}
+        return fieldValue
+    return {key: convert(fieldValue) for key, fieldValue in vars(attributeDesc).items() if key != "destroyed"}
+
+
+@pytest.mark.parametrize("attributeDesc", [
+    desc.ChoiceParam(name="c", value=["a"], values=["a", "b"], exclusive=False, saveValuesOverride=True, joinChar=","),
+    desc.StringParam(name="s", value="", uidIgnoreValue="", validators=[]),
+    desc.IntParam(name="i", value=1, range=(0, 10, 1), autoValue=0, autoLabel="None"),
+    desc.ListAttribute(elementDesc=desc.IntParam(name="e", value=1), name="l", value=[], joinChar=",", uidIgnoreValueIfEmpty=True),
+    desc.GroupAttribute(items=[desc.BoolParam(name="b", value=True)], name="g", joinChar=",", brackets="[]"),
+    AnySetDesc(name="set", items=[desc.File(name="f", value="")], editable=False),
+    desc.Size2d(name="size", width=1.0, height=2.0, widthRange=(0.0, 4.0, 1.0)),
+    desc.Rectangle(name="rect", label="Rect", description=""),
+    desc.Flow(name="flow"),
+])
+def test_clone_keeps_all_settings(attributeDesc):
+    cloned = attributeDesc.clone()
+    assert type(cloned) is type(attributeDesc)
+    assert _descFields(cloned) == _descFields(attributeDesc)
+
+
+def test_clone_is_independent():
+    validators = [lambda node, attribute: (True, [])]
+    group = desc.GroupAttribute(items=[desc.ChoiceParam(name="c", value="a", values=["a"])], name="g", validators=validators)
+    cloned = group.clone()
+    assert cloned.items[0] is not group.items[0]
+    cloned.items[0]._values.append("b")
+    cloned.validators.append(validators[0])
+    assert group.items[0].values == ["a"]
+    assert group.validators == validators and len(validators) == 1
 
 
 def test_choice_clone_keeps_values_override_and_join_char():

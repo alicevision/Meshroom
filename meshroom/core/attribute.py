@@ -624,6 +624,16 @@ class Attribute(BaseObject):
 
         return False
 
+    def isUidIgnored(self) -> bool:
+        """
+        Return whether the attribute does not contribute to the UID of its node or parent, as its value is the one
+        to ignore (see desc.Attribute.checkUidIgnoreValue, e.g. an empty invalidation string).
+        """
+        # The value of a link to a dynamic output is not read: when loading a graph, the UIDs are computed before the
+        # dynamic output values are loaded. The key values of a keyable attribute are never ignored.
+        dynamicOutputLink = self.isLink and self.inputRootLink.desc.isDynamicValue
+        return not dynamicOutputLink and not self.keyable and self.desc.checkUidIgnoreValue(self.value)
+
     def uid(self) -> str:
         """
         Compute the UID for the attribute.
@@ -1537,7 +1547,8 @@ class GroupAttribute(Attribute, Expandable):
 
         uids = []
         for _, v in self._value.items():
-            if v.enabled and v.invalidate:
+            # Like a node attribute, an item whose value is the one to ignore does not contribute
+            if v.enabled and v.invalidate and not v.isUidIgnored():
                 uids.append(v.uid())
         return hashValue(uids)
 
@@ -2589,8 +2600,11 @@ class AnySet(GroupAttribute):
         # The children are user-defined: their names and structures are part of the AnySet definition,
         # so they contribute to the UID along with the children values.
         # The children are identified by their names, so they are sorted by name: their order does not count.
+        # Like a node attribute, a child whose value is the one to ignore (e.g. an empty invalidation string) does not contribute.
         uids = []
         for child in sorted(self._value, key=lambda child: child.name):
+            if child.isUidIgnored():
+                continue
             uids.append((child.name, AnySet._schemaKey(child.desc), child.uid()))
         return hashValue(uids)
 

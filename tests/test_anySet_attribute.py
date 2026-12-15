@@ -962,6 +962,55 @@ def test_edit_anyset_choice_with_values_override(exclusive, value):
     assert choiceAttr.getValues() == ["b", "c", "d"]
 
 
+@pytest.mark.parametrize("attributeDesc,value", [
+    (desc.StringParam(name="invalidation", label="Invalidation", description="", value="", uidIgnoreValue=""), "v2"),
+    (desc.ListAttribute(name="inputs", label="Inputs", description="", uidIgnoreValueIfEmpty=True,
+                        elementDesc=desc.StringParam(name="input", label="Input", description="", value="")), ["a"]),
+], ids=["uidIgnoreValue", "uidIgnoreValueIfEmpty"])
+def test_anyset_child_uid_ignore_value(attributeDesc, value):
+    """
+    Like a node attribute, an AnySet child whose value is the one to ignore (e.g. an empty invalidation string)
+    does not contribute to the node UID, until its value changes.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    graph.update()
+    uidWithoutChild = dynamicNode._uid
+
+    child = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=attributeDesc))
+    graph.update()
+    assert child.isUidIgnored()
+    assert dynamicNode._uid == uidWithoutChild
+
+    child.value = value
+    graph.update()
+    assert not child.isUidIgnored()
+    assert dynamicNode._uid != uidWithoutChild
+
+
+@pytest.mark.parametrize("itemDesc,value", [
+    (desc.StringParam(name="invalidation", label="Invalidation", description="", value="", uidIgnoreValue=""), "v2"),
+    (desc.ListAttribute(name="inputs", label="Inputs", description="", uidIgnoreValueIfEmpty=True,
+                        elementDesc=desc.StringParam(name="input", label="Input", description="", value="")), ["a"]),
+], ids=["uidIgnoreValue", "uidIgnoreValueIfEmpty"])
+def test_group_item_uid_ignore_value(itemDesc, value):
+    """
+    Like a node attribute, a group item whose value is the one to ignore does not contribute to the group UID,
+    until its value changes.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    otherItem = desc.IntParam(name="int", label="Int", description="", value=1, range=(0, 10, 1))
+    groupWithoutItem = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=desc.GroupAttribute(
+        name="groupWithoutItem", label="Group", description="", items=[otherItem])))
+    group = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=desc.GroupAttribute(
+        name="group", label="Group", description="", items=[otherItem, itemDesc])))
+    graph.update()
+    assert group.uid() == groupWithoutItem.uid()
+
+    group.childAttribute(itemDesc.name).value = value
+    graph.update()
+    assert group.uid() != groupWithoutItem.uid()
+
+
 def test_edit_anyset_choice_keeps_type_of_values():
     graph, dynamicNode = initGraphAndNode()
     anySet = dynamicNode.ins

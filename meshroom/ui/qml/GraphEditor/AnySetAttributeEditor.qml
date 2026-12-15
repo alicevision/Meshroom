@@ -84,6 +84,16 @@ Pane {
         return splitList(valuesField.text)
     }
 
+    // The values being edited, converted to the type of the choice values (which does not change): the value controls
+    // compare them with the default value, which is a number for a choice of numbers
+    function typedChoiceValues() {
+        var values = choiceValues()
+        var descValues = targetAttribute ? targetAttribute.desc.values : []
+        if (descValues.length > 0 && typeof descValues[0] === "number")
+            return values.map(Number)
+        return values
+    }
+
     function parameters() {
         var params = {
             "name": nameField.text.trim(),
@@ -398,7 +408,7 @@ Pane {
         AttributeControls.Choice {
             // The possible values follow the values being edited
             value: root.defaultValue
-            values: root.choiceValues()
+            values: root.typedChoiceValues()
             onEditingFinished: (value) => root.defaultValue = value
         }
     }
@@ -407,7 +417,7 @@ Pane {
         id: choiceMultiComponent
         AttributeControls.ChoiceMulti {
             value: root.defaultValue
-            values: root.choiceValues()
+            values: root.typedChoiceValues()
             customValueColor: Colors.orange
             onToggled: (value, checked) => {
                 var defaultValue = root.defaultValue.slice()

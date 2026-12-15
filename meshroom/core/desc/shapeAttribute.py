@@ -49,8 +49,8 @@ class Shape(GroupAttribute):
         return serializedData
 
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         # The items are built by the shape constructor from its keyable state, which is held by the geometry values
         del serializedData["items"]
         geometryValue = self._geometryValueDesc()
@@ -80,8 +80,8 @@ class ShapeList(ListAttribute):
         return ShapeListAttribute
 
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         # The element description is given to the constructor as the shape
         serializedData["shape"] = serializedData.pop("elementDesc")
         return serializedData

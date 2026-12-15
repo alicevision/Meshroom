@@ -73,8 +73,16 @@ def removeLegacyFlattenedItems(items: list) -> list:
     return directItems
 
 
+# Keys of a serialized description that are given to the constructor by attributeDescriptionFactory
+_DESCRIPTION_CONSTRUCTOR_KEYS = frozenset(("type", "name", "label", "description", "value", "defaultValue", "elementDesc",
+                                           "items", "values", "exclusive", "keyable", "keyType", "shape", "advanced",
+                                           "semantic", "range"))
+
+
 def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
-    """ Retrieve the corresponding Attribute Description from the given dictionary
+    """ Retrieve the corresponding Attribute Description from the given dictionary:
+        the description is built from its constructor parameters, then gets the other serialized settings
+        (see desc.Attribute.settingsAsDict).
     """
     attrClass = getattr(desc, descType.get('type', None))
     if not attrClass:
@@ -137,7 +145,9 @@ def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
     if semantic and not issubclass(attrClass, desc.Flow):
         kwargs['semantic'] = semantic
 
-    return attrClass(**kwargs)
+    attributeDesc = attrClass(**kwargs)
+    attributeDesc.restoreSettings({key: value for key, value in descType.items() if key not in _DESCRIPTION_CONSTRUCTOR_KEYS})
+    return attributeDesc
 
 def attributeFactory(description: AttributeDescription, value, isOutput: bool, node, root=None, parent=None):
     """
@@ -482,6 +492,16 @@ class Attribute(BaseObject):
         return self.value
 
     def asDict(self) -> dict:
+        """
+        Return the serialization of the attribute: its value along with its description, from which it is restored
+        (e.g. for an AnySet child) with the same command line and UID, even without the description of its node type.
+        """
+        serializedData = self._serializedDescription()
+        serializedData.update(self.desc.settingsAsDict(serializedData))
+        return serializedData
+
+    def _serializedDescription(self) -> dict:
+        """ Return the serialization of the attribute value, along with the constructor parameters of its description. """
         serializedData = {
             "name": self.name,
             "label": self.label,
@@ -1039,8 +1059,8 @@ class ChoiceParam(Attribute):
         }
 
     # Override
-    def asDict(self) -> dict:
-        serializedData = super().asDict()
+    def _serializedDescription(self) -> dict:
+        serializedData = super()._serializedDescription()
         serializedData["values"] = list(self.desc.values)
         serializedData["exclusive"] = self.desc.exclusive
         return serializedData
@@ -1358,8 +1378,8 @@ class ListAttribute(Attribute):
                any(attribute.hasAnyOutputLinks for attribute in self._value if hasattr(attribute, 'hasAnyOutputLinks'))
 
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedDescription(self) -> dict:
+        serializedData = super()._serializedDescription()
         serializedData['elementDesc'] = self.desc._elementDesc.asDict()
         return serializedData
 
@@ -1527,7 +1547,7 @@ class GroupAttribute(Attribute, Expandable):
             attr.updateInternals()
 
     # Override
-    def asDict(self) -> dict:
+    def _serializedDescription(self) -> dict:
         # Only the direct items are serialized, their own descendants being serialized by them.
         # The value of the group is defined by the serialized values of its items (see AnySet._serializedAttributeValue).
         serializedData = {

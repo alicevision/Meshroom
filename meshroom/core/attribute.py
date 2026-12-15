@@ -2244,6 +2244,14 @@ class AnySet(GroupAttribute):
             raise ValueError(f"Attribute '{attribute.fullName}' is not a child of '{self.fullName}'.")
 
         editedParameters = self._validatedParameters(attribute.desc, parameters)
+        # A choice only keeps the default values that are still available. They are compared once converted to the type
+        # of the choice, as the same number can be written differently (e.g. "2" and "2.0" for a float choice).
+        if "values" in editedParameters and "defaultValue" in editedParameters:
+            values, defaultValue = editedParameters["values"], editedParameters["defaultValue"]
+            if not attribute.desc.exclusive:
+                editedParameters["defaultValue"] = [value for value in defaultValue if value in values]
+            elif defaultValue not in values and values:
+                editedParameters["defaultValue"] = values[0]
         data = {**attribute.asDict(), **editedParameters}
 
         self._validateAttributeName(data["name"], attribute)

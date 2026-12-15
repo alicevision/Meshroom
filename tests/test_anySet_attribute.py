@@ -279,6 +279,36 @@ def test_edit_anyset_choice_values_drops_unavailable_value():
     assert anySet.replaceAttribute(multiChoiceAttr, multiChoiceData).value == ["b"]
 
 
+def test_edit_anyset_choice_keeps_available_default_value():
+    """
+    A choice keeps its default value if it is still available, compared once converted to the type of the choice
+    (the editor sends the values as text, in which the same number can be written differently), or gets the first value.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    choiceAttr = anySet.insertAttribute({"name": "choice", "label": "Choice", "type": "ChoiceParam",
+                                         "value": 2.0, "values": [1.5, 2.0]}, 0)
+
+    # The same values, written differently
+    choiceData = anySet.getEditedAttributeData(choiceAttr, {"defaultValue": 2, "values": ["1.5", "2"]})
+    assert anySet.replaceAttribute(choiceAttr, choiceData).desc.value == 2.0
+
+    # The default value is no longer available
+    choiceAttr = anySet.childAttribute("choice")
+    choiceData = anySet.getEditedAttributeData(choiceAttr, {"defaultValue": 2, "values": ["1.5", "3"]})
+    assert anySet.replaceAttribute(choiceAttr, choiceData).desc.value == 1.5
+
+
+def test_edit_anyset_multi_choice_keeps_available_default_values():
+    """A multiple choice keeps the default values that are still available."""
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    multiChoiceAttr = anySet.insertAttribute({"name": "multi", "label": "Multi", "type": "ChoiceParam",
+                                              "value": ["a", "b"], "values": ["a", "b", "c"], "exclusive": False}, 0)
+    multiChoiceData = anySet.getEditedAttributeData(multiChoiceAttr, {"defaultValue": ["a", "b"], "values": ["b", "c"]})
+    assert anySet.replaceAttribute(multiChoiceAttr, multiChoiceData).desc.value == ["b"]
+
+
 def test_edit_anyset_attribute_rejects_invalid_parameters():
     graph, dynamicNode = initGraphAndNode()
     anySet = dynamicNode.ins

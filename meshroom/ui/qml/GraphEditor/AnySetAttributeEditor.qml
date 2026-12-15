@@ -92,13 +92,10 @@ Pane {
             "advanced": advancedCheckBox.checked
         }
         if (hasDefaultValue) {
+            // The default choices that are no longer available are removed once converted to the type of the choice,
+            // on the Python side (AnySet.getEditedAttributeData)
             if (isNumber)
                 params["defaultValue"] = Number(defaultValue)
-            else if (isMultiChoice)
-                // Only keep the default choices that are still available
-                params["defaultValue"] = defaultValue.filter(function(v) { return choiceValues().includes(String(v)) })
-            else if (isChoice)
-                params["defaultValue"] = choiceValues().includes(String(defaultValue)) ? defaultValue : choiceValues()[0]
             else
                 params["defaultValue"] = defaultValue
         }

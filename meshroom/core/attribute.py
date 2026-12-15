@@ -558,7 +558,8 @@ class Attribute(BaseObject):
             except AssertionError as e:
                 logging.error(f"Attribute {self._getFullName()} value contains an error ({self.value}, {type(self.value)})")
                 raise e
-            v = self._desc.joinChar.join(self._getEvalValue())
+            # The values of a choice are not necessarily strings (e.g. numbers)
+            v = self._desc.joinChar.join(str(value) for value in self._getEvalValue())
             if withQuotes and v:
                 return f'"{v}"'
             return v

@@ -300,13 +300,25 @@ def test_edit_anyset_choice_keeps_available_default_value():
 
 
 def test_edit_anyset_multi_choice_keeps_available_default_values():
-    """A multiple choice keeps the default values that are still available."""
+    """
+    A multiple choice keeps the default values that are still available, compared once converted to the type of the
+    choice, and drops the others.
+    """
     graph, dynamicNode = initGraphAndNode()
     anySet = dynamicNode.ins
     multiChoiceAttr = anySet.insertAttribute({"name": "multi", "label": "Multi", "type": "ChoiceParam",
-                                              "value": ["a", "b"], "values": ["a", "b", "c"], "exclusive": False}, 0)
-    multiChoiceData = anySet.getEditedAttributeData(multiChoiceAttr, {"defaultValue": ["a", "b"], "values": ["b", "c"]})
-    assert anySet.replaceAttribute(multiChoiceAttr, multiChoiceData).desc.value == ["b"]
+                                              "value": [1.0, 2.0], "values": [1.0, 2.0, 3.0], "exclusive": False}, 0)
+    multiChoiceData = anySet.getEditedAttributeData(multiChoiceAttr, {"defaultValue": [1, 2], "values": ["2.0", "3"]})
+    assert anySet.replaceAttribute(multiChoiceAttr, multiChoiceData).desc.value == [2.0]
+
+
+def test_numeric_multi_choice_value_str():
+    """The values of a multiple choice holding numbers are joined in its command line value."""
+    graph, dynamicNode = initGraphAndNode()
+    multiChoiceAttr = dynamicNode.ins.insertAttribute({"name": "multi", "label": "Multi", "type": "ChoiceParam", "value": [1, 3],
+                                                       "values": [1, 2, 3], "exclusive": False}, 0)
+    graph.update()
+    assert multiChoiceAttr.getValueStr(withQuotes=False) == "1 3"
 
 
 def test_edit_anyset_attribute_rejects_invalid_parameters():

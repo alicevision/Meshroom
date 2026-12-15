@@ -2250,6 +2250,18 @@ class AnySet(GroupAttribute):
         if not data["label"]:
             raise ValueError("Attribute label cannot be empty.")
 
+        # A choice saving its overridden values serializes its value along with them (see ChoiceParam.getSerializedValue):
+        # the edition applies to the value itself. The editor always sends the values of the description: the overridden
+        # values are kept unless the values are edited, in which case the edited values replace them.
+        valuesOverride = None
+        if isinstance(attribute, ChoiceParam) and isinstance(data["value"], dict):
+            valuesOverride = data["value"][attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUES]
+            data["value"] = data["value"][attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUE]
+            if editedParameters.get("values", attribute.desc.values) == list(attribute.desc.values):
+                editedParameters.pop("values", None)
+            else:
+                valuesOverride = None
+
         # An attribute at its default value follows the new one; a keyable one keeps its key values
         if "defaultValue" in editedParameters and attribute.isDefault and not attribute.isLink and not attribute.keyable:
             data["value"] = data["defaultValue"]
@@ -2261,6 +2273,10 @@ class AnySet(GroupAttribute):
             elif data["value"] not in data["values"]:
                 defaultValue = data.get("defaultValue")
                 data["value"] = defaultValue if defaultValue in data["values"] else next(iter(data["values"]), data["value"])
+
+        if valuesOverride is not None:
+            data["value"] = {attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUE: data["value"],
+                             attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUES: valuesOverride}
 
         # Same form as asDict(), which leaves out these parameters when they are not set
         if "defaultValue" in data and data["defaultValue"] == data["value"]:

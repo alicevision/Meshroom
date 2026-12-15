@@ -895,6 +895,31 @@ def test_string_clone_keeps_uid_ignore_value():
     assert desc.StringParam(name="s", value="", uidIgnoreValue="").clone().checkUidIgnoreValue("")
 
 
+@pytest.mark.parametrize("exclusive,value", [(True, "c"), (False, ["b", "c"])], ids=["exclusive", "nonExclusive"])
+def test_edit_anyset_choice_with_values_override(exclusive, value):
+    """
+    The edition of a choice saving its overridden values keeps its value: along with the overridden values when the
+    values of the description are left unchanged (the editor always sends them), or replaced by the edited values,
+    among which the selected values that are still available are kept.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    choiceDesc = desc.ChoiceParam(name="choice", label="Choice", description="", value="a" if exclusive else ["a"],
+                                  values=["a", "b"], exclusive=exclusive, saveValuesOverride=True)
+    choiceAttr = anySet.duplicateAttribute(SimpleNamespace(desc=choiceDesc))
+    choiceAttr.values = ["a", "b", "c"]
+    choiceAttr.value = value
+
+    choiceAttr = anySet.replaceAttribute(choiceAttr, anySet.getEditedAttributeData(choiceAttr, {"label": "Edited", "values": ["a", "b"]}))
+    assert choiceAttr.label == "Edited"
+    assert choiceAttr.value == value
+    assert choiceAttr.getValues() == ["a", "b", "c"]
+
+    choiceAttr = anySet.replaceAttribute(choiceAttr, anySet.getEditedAttributeData(choiceAttr, {"values": ["b", "c", "d"]}))
+    assert choiceAttr.value == value
+    assert choiceAttr.getValues() == ["b", "c", "d"]
+
+
 def test_edit_anyset_choice_keeps_type_of_values():
     graph, dynamicNode = initGraphAndNode()
     anySet = dynamicNode.ins

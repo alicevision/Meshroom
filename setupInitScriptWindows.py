@@ -14,7 +14,9 @@ if DIR_NAME not in paths:
     paths.insert(0, os.path.join(DIR_NAME, "aliceVision", "bin"))
 
     os.environ["ALICEVISION_LIBPATH"] = os.pathsep.join(paths)
-    os.environ["PYTHONPATH"] = os.path.join(DIR_NAME, "aliceVision", "lib", "python") + os.pathsep + os.path.join(DIR_NAME, "aliceVision", "lib", "python3.11", "site-packages")
+    pythonPaths = [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    os.environ["PYTHONPATH"] = os.pathsep.join([os.path.join(DIR_NAME, "aliceVision", "lib", "python"),
+                                                os.path.join(DIR_NAME, "aliceVision", "lib", "python3.11", "site-packages")] + pythonPaths)
     sys.exit(subprocess.call([sys.executable] + sys.argv[1:]))
 
 sys.frozen = True

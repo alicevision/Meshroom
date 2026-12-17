@@ -1,6 +1,10 @@
-from PySide6.QtCore import Qt, QRectF
-from PySide6.QtGui import QColor, QCursor, QPainter, QPixmap
+import os
+
+from PySide6.QtCore import Qt, QRect, QRectF
+from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QSplashScreen
+
+DEFAULT_TAGLINE_LOGO_PATH = os.path.join(os.path.dirname(__file__), "img", "meshroom-tagline-vertical.svg")
 
 
 class SplashScreen(QSplashScreen):
@@ -31,11 +35,17 @@ class SplashScreen(QSplashScreen):
         QApplication.processEvents()
 
     def _createPixmap(self):
-        """ Render the static background: a dark background, sharp on high DPI screens. """
+        """ Render the static background: the logo on a dark background. """
+        # Create an empty background
         ratio = self._screen.devicePixelRatio() if self._screen else 1.0
         pixmap = QPixmap(int(self.WIDTH * ratio), int(self.HEIGHT * ratio))
         pixmap.setDevicePixelRatio(ratio)
         pixmap.fill(self.BACKGROUND)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        # Paint the logo on top of the background
+        QIcon(DEFAULT_TAGLINE_LOGO_PATH).paint(painter, QRect(0, 60, self.WIDTH, 190))
+        painter.end()
         return pixmap
 
     def step(self, message):

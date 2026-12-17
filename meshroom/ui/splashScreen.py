@@ -4,7 +4,28 @@ from PySide6.QtCore import Qt, QRect, QRectF
 from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QSplashScreen
 
+from meshroom.env import EnvVar
+
+STARTUP_IMAGE_NAME = "MeshroomStartupImage.png"
 DEFAULT_TAGLINE_LOGO_PATH = os.path.join(os.path.dirname(__file__), "img", "meshroom-tagline-vertical.svg")
+
+
+def findStartupImage(searchPaths):
+    """
+    Find the custom splash screen image in search paths.
+
+    Args:
+        searchPaths (list[str]): folders, or patterns in which '%B' is replaced by the image file name
+                                 (e.g. '/studio/icons/%B').
+
+    Returns:
+        str: path to the first existing image, or an empty string if there is none.
+    """
+    for entry in searchPaths:
+        path = entry.replace("%B", STARTUP_IMAGE_NAME) if "%B" in entry else os.path.join(entry, STARTUP_IMAGE_NAME)
+        if os.path.isfile(path):
+            return path
+    return ""
 
 
 class SplashScreen(QSplashScreen):
@@ -14,6 +35,7 @@ class SplashScreen(QSplashScreen):
     BACKGROUND = QColor("#2b2b2b")
     ACCENT = QColor("#03A9F4")
     TEXT = QColor("#cfcfcf")
+    TEXT_SHADOW = QColor(0, 0, 0, 160)
 
     def __init__(self, version, stepCount):
         """
@@ -35,7 +57,7 @@ class SplashScreen(QSplashScreen):
         QApplication.processEvents()
 
     def _createPixmap(self):
-        """ Render the static background: the logo on a dark background. """
+        """ Render the static background: the custom startup image if any, otherwise the logo on a dark background. """
         # Create an empty background
         ratio = self._screen.devicePixelRatio() if self._screen else 1.0
         pixmap = QPixmap(int(self.WIDTH * ratio), int(self.HEIGHT * ratio))
@@ -43,8 +65,18 @@ class SplashScreen(QSplashScreen):
         pixmap.fill(self.BACKGROUND)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing)
-        # Paint the logo on top of the background
-        QIcon(DEFAULT_TAGLINE_LOGO_PATH).paint(painter, QRect(0, 60, self.WIDTH, 190))
+        # A custom startup image replaces the default background and logo
+        image = QPixmap(findStartupImage(EnvVar.getList(EnvVar.XBMLANGPATH)))
+        if image.isNull():
+            # Paint the logo on top of the background
+            QIcon(DEFAULT_TAGLINE_LOGO_PATH).paint(painter, QRect(0, 60, self.WIDTH, 190))
+        else:
+            # Fill the splash screen, cropping the image around its center to keep its aspect ratio
+            scale = min(image.width() / self.WIDTH, image.height() / self.HEIGHT)
+            sourceWidth, sourceHeight = self.WIDTH * scale, self.HEIGHT * scale
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            painter.drawPixmap(QRectF(0, 0, self.WIDTH, self.HEIGHT), image,
+                               QRectF((image.width() - sourceWidth) / 2, (image.height() - sourceHeight) / 2, sourceWidth, sourceHeight))
         painter.end()
         return pixmap
 
@@ -55,14 +87,20 @@ class SplashScreen(QSplashScreen):
         self.repaint()
         QApplication.processEvents()
 
+    def _drawText(self, painter, rect, alignment, text):
+        """ Draw text with a drop shadow, to keep it readable over a bright custom image. """
+        painter.setPen(self.TEXT_SHADOW)
+        painter.drawText(rect.translated(1, 1), alignment, text)
+        painter.setPen(self.TEXT)
+        painter.drawText(rect, alignment, text)
+
     def drawContents(self, painter):
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(self.TEXT)
-        painter.drawText(QRectF(16, self.HEIGHT - 40, self.WIDTH - 32, 20), Qt.AlignLeft | Qt.AlignVCenter, self._message)
+        self._drawText(painter, QRectF(16, self.HEIGHT - 40, self.WIDTH - 32, 20), Qt.AlignLeft | Qt.AlignVCenter, self._message)
         font = painter.font()
         font.setPointSizeF(font.pointSizeF() * 0.8)
         painter.setFont(font)
-        painter.drawText(QRectF(16, 10, self.WIDTH - 32, 20), Qt.AlignRight | Qt.AlignVCenter, self._version)
+        self._drawText(painter, QRectF(16, 10, self.WIDTH - 32, 20), Qt.AlignRight | Qt.AlignVCenter, self._version)
         # Progress bar along the bottom edge
         painter.fillRect(QRectF(0, self.HEIGHT - 6, self.WIDTH, 6), self.BACKGROUND.lighter(140))
         painter.fillRect(QRectF(0, self.HEIGHT - 6, self.WIDTH * self._currentStep / self._stepCount, 6), self.ACCENT)

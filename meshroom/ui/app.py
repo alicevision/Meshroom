@@ -38,6 +38,7 @@ from meshroom.ui import projectInfo, templateInfo
 from meshroom.ui.projectInfo import FileStatus
 from meshroom.ui.utils import QmlInstantEngine
 from meshroom.ui import commands
+from meshroom.ui import splashScreen
 
 
 class MessageHandler:
@@ -257,17 +258,25 @@ class MeshroomApp(QApplication):
         pwd = os.path.dirname(__file__)
         self.setWindowIcon(QIcon(os.path.join(pwd, "img/meshroom.svg")))
 
+        splash = splashScreen.SplashScreen(meshroom.__version__, stepCount=8)
+        splash.step("Initializing thumbnail cache...")
+
         # Initialize thumbnail cache:
         # - read related environment variables
         # - clean cache directory and make sure it exists on disk
         ThumbnailCache.initialize()
 
+        splash.step("Loading submitters...")
         meshroom.core.initSubmitters()
+        splash.step("Loading plugins...")
         meshroom.core.initPlugins()
+        splash.step("Loading nodes...")
         meshroom.core.initNodes()
 
+        splash.step("Reading pipeline templates...")
         self._pipelineTemplates = templateInfo.PipelineTemplates(parent=self)
         # Initialize the list of recent project files: the files are read in a thread
+        splash.step("Reading recent projects...")
         self._recentProjects = projectInfo.RecentProjects(self._pipelineTemplates, parent=self)
         self._recentProjects.setPaths(self._getRecentProjectFilesFromSettings())
         self._recentTemplateFiles = self._getRecentTemplateFilesFromSettings()
@@ -275,6 +284,7 @@ class MeshroomApp(QApplication):
         # Register components for QML before instantiating the engine
         components.registerTypes()
 
+        splash.step("Setting up the interface...")
         # QML engine setup
         qmlDir = os.path.join(pwd, "qml")
         url = os.path.join(qmlDir, "main.qml")
@@ -402,7 +412,9 @@ class MeshroomApp(QApplication):
             self._activeProject.saveAs(args.save)
             self.addRecentProjectFile(args.save)
 
+        splash.step("Loading the interface...")
         self.engine.load(os.path.normpath(url))
+        splash.close()
 
         # Apply the initial theme now.
         # Quick Controls Fusion-style palette machinery has already initialized.

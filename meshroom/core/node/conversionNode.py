@@ -19,6 +19,8 @@ class ConversionNode(Node):
         self.outputAttribute._valueEvaluator = ConversionNode._evaluateOutputValue
         # Last logged conversion error, to log each error only once
         self._loggedConversionError = ""
+        # Attributes receiving the converted value at the last notification (see _notifyConvertedAttributes)
+        self._convertedAttributes = []
         # Connecting the output changes the validity of the converted attribute (see Attribute.getErrorMessages)
         self.outputAttribute.outputLinksChanged.connect(self._notifyConvertedAttributes)
 
@@ -75,12 +77,17 @@ class ConversionNode(Node):
         self._notifyConvertedAttributes()
 
     def _notifyConvertedAttributes(self):
-        """ Notify the converted attributes that their conversion error may have changed. """
-        if not self.graph:
-            return
-        for edge in self.graph.outEdges(self.outputAttribute):
-            edge.dst.errorMessageChanged.emit()
-            edge.dst.node.hasInvalidAttributeChanged.emit()
+        """
+        Notify the converted attributes, and the lists or groups containing them (which also report the conversion
+        errors of their elements and children), that their conversion error may have changed.
+        The attributes disconnected since the last notification are notified too, as they lose the conversion error.
+        """
+        convertedAttributes = [edge.dst for edge in self.graph.outEdges(self.outputAttribute)] if self.graph else []
+        for attribute in dict.fromkeys(self._convertedAttributes + convertedAttributes):
+            for attr in attribute._selfAndParents():
+                attr.errorMessageChanged.emit()
+            attribute.node.hasInvalidAttributeChanged.emit()
+        self._convertedAttributes = convertedAttributes
 
     # The attribute holding the value to convert.
     inputAttribute = Property(Attribute, lambda self: self.attribute(self.nodeDesc.inputAttributeName), constant=True)

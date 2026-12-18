@@ -288,6 +288,33 @@ class TestConversionValue:
             # The node is notified, to show its warning
             assert notified and notified[-1]
 
+    @pytest.mark.parametrize("disconnect", ["removeEdge", "removeNode"])
+    def test_conversionErrorChangesNotifyTheConvertedAttributeAndItsParents(self, disconnect):
+        """ A list reports the conversion errors of its elements, so it is notified when they change. """
+        graph = Graph("")
+        source = graph.addNewNode(FloatSource.__name__)
+        target = graph.addNewNode(IntTarget.__name__)
+        target.values.append(0)
+        element = target.values.at(0)
+        conversion = graph.connectWithConversion(source.value, element, RoundFloat.__name__)
+        notified = []
+        element.errorMessageChanged.connect(lambda: notified.append(element))
+        target.values.errorMessageChanged.connect(lambda: notified.append(target.values))
+
+        # NaN cannot be converted to an int
+        source.value.value = float("nan")
+        assert target.values.errorMessages
+        assert element in notified and target.values in notified
+
+        # The disconnected attributes lose the conversion error
+        notified.clear()
+        if disconnect == "removeEdge":
+            graph.removeEdge(element)
+        else:
+            graph.removeNode(conversion.name)
+        assert not target.values.errorMessages
+        assert element in notified and target.values in notified
+
     def test_noConversionErrorWhileInputIsNotComputed(self):
         graph = Graph("")
         source = graph.addNewNode(FloatSource.__name__)

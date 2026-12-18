@@ -22,7 +22,7 @@ from meshroom.core.desc.attribute import convertToLabel
 from meshroom.core.keyValues import KeyValues
 from meshroom.core.exception import InvalidEdgeError
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from meshroom.core.mixins import Expandable
 import uuid
@@ -216,6 +216,9 @@ class Attribute(BaseObject):
         # When set, this overrides the descriptor's expression for this node instance,
         # so that description changes on the node type only affect new nodes.
         self._expressionTemplate: Optional[str] = None
+        # Function evaluating the value of this attribute on-the-fly, used instead of the stored value
+        # (e.g. the output of a conversion node, computed from its input).
+        self._valueEvaluator: Optional[Callable[[Attribute], object]] = None
         self._initValue()
         self._uuid = f'{self._desc._name}-{uuid.uuid4()}'
 
@@ -314,6 +317,8 @@ class Attribute(BaseObject):
             raise RuntimeError(f"Cannot get value of {self._getFullName()}, the attribute is keyable.")
         if self.isLink:
             return self._getInputLink().value
+        if self._valueEvaluator is not None:
+            return self._valueEvaluator(self)
         self._resolveValue()
         return self._value
 
@@ -652,6 +657,12 @@ class Attribute(BaseObject):
             for errorMessage in errorMessages:
                 result.append(errorMessage)
 
+        # A failed conversion gives no value: report it so that the node is not computed silently with None
+        for conversionNode in self._getConversionNodes():
+            conversionError = conversionNode.conversionError
+            if conversionError:
+                result.append(f"Conversion error ({conversionNode.nodeType}): {conversionError}")
+
         return result
 
     def _isValid(self) -> bool:
@@ -787,6 +798,19 @@ class Attribute(BaseObject):
         if not self._hasChildAttributes:
             return any(edge.src is self for edge in self.node.graph.edges.values())
         return any(self._isSelfOrAncestorOf(edge.src) for edge in self.node.graph.edges.values())
+
+    def _getConversionNodes(self) -> list:
+        """
+        Return the conversion nodes converting the value received by this attribute or by its elements or children.
+        """
+        # Safety check to avoid evaluation errors
+        if self.isOutput or not self.node.graph or not self.node.graph.edges:
+            return []
+        if not self._hasChildAttributes:
+            edge = self._getInputEdge()
+            return [edge.src.node] if edge and edge.src.node.isConversionNode else []
+        return [edge.src.node for edge in self.node.graph.edges.values()
+                if edge.src.node.isConversionNode and self._isSelfOrAncestorOf(edge.dst)]
 
     def _getFlatStaticChildren(self) -> list[Attribute]:
         """
@@ -968,6 +992,8 @@ class Attribute(BaseObject):
     hasAnyInputLinks = Property(bool, _hasAnyInputLinks, notify=inputLinksChanged)
     # Whether the attribute or any of its elements or children is linked by another attribute.
     hasAnyOutputLinks = Property(bool, _hasAnyOutputLinks, notify=outputLinksChanged)
+    # The conversion nodes converting the value received by the attribute or any of its elements or children.
+    conversionNodes = Property(Variant, _getConversionNodes, notify=inputLinksChanged)
 
     # The list of attributes that refer to this one as their parent.
     flatStaticChildrenChanged = Signal()  # AnySet's children list can change on runtime

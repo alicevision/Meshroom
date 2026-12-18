@@ -39,6 +39,10 @@ QtObject {
         "missing": "#A3A5AA"
     }
 
+    // Attributes converted by conversion nodes: a blue-violet, related to the Meshroom highlight blue (#2A82DA)
+    // but shifted in hue and lighter so that converted pins stand out from selected/highlighted ones
+    readonly property color conversion: "#A68CFF"
+
     readonly property var statusColors: {
         "NONE": "transparent",
         "SUBMITTED": cyan,

@@ -171,6 +171,19 @@ Page {
             openFileDialog.open()
         }
     }
+    // Ctrl+1 to 9: open the 1st to 9th most recent project
+    Instantiator {
+        model: 9
+        delegate: Shortcut {
+            sequence: "Ctrl+" + (index + 1)
+            enabled: root.visible && !root.isLoading && index < MeshroomApp.recentProjects.projects.length
+            onActivated: {
+                const path = MeshroomApp.recentProjects.projects[index]["path"]
+                // Index of its card in the filtered grid (-1 when hidden by the filter), to show it loading
+                root.openProjectAt(projectsGrid.model.findIndex(p => p["path"] === path), path)
+            }
+        }
+    }
 
     background: Rectangle { color: palette.window }
 

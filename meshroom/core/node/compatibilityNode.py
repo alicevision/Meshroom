@@ -155,7 +155,9 @@ class CompatibilityNode(BaseNode):
             del params["invalidate"]
             attrDesc = None
             if isinstance(value, list):
-                elt = value[0] if value else ""  # Fallback: empty string value if list is empty
+                # Guess the element type from the first element that is not a link expression, which carries no type
+                # Fallback: empty string value if list is empty
+                elt = next((v for v in value if not Attribute.isLinkExpression(v)), value[0] if value else "")
                 eltDesc = CompatibilityNode.attributeDescFromValue("element", elt, isOutput)
                 attrDesc = desc.ListAttribute(elementDesc=eltDesc, **params)
             elif isinstance(value, dict):
@@ -220,6 +222,15 @@ class CompatibilityNode(BaseNode):
                 if CompatibilityNode.attributeDescFromName(attrDesc.items,
                                                            k, v, strict=True) is None:
                     return None
+            return attrDesc
+
+        # A list is homogeneous: match its first element like an attribute, so that a group element holding
+        # links is accepted. Linked elements (serialized as link expressions) carry no type: match the first other one
+        if isinstance(attrDesc, desc.ListAttribute) and isinstance(value, list):
+            elementDesc = attrDesc.elementDesc
+            sample = next((v for v in value if not Attribute.isLinkExpression(v)), None)
+            if sample is not None and CompatibilityNode.attributeDescFromName([elementDesc], elementDesc.name, sample, strict) is None:
+                return None
             return attrDesc
 
         # If it passes the 'matchDescription' test

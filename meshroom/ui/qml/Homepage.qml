@@ -157,6 +157,21 @@ Page {
     // Read the recent projects again each time the homepage is shown, to show their current status
     StackView.onActivated: MeshroomApp.recentProjects.refresh()
 
+    // Shortcuts, disabled while the homepage is hidden under the Application page
+    Shortcut {
+        sequence: "Ctrl+N"
+        enabled: root.visible && !root.isLoading
+        onActivated: root.newProject("")
+    }
+    Shortcut {
+        sequence: "Ctrl+O"
+        enabled: root.visible && !root.isLoading
+        onActivated: {
+            initFileDialogFolder(openFileDialog)
+            openFileDialog.open()
+        }
+    }
+
     background: Rectangle { color: palette.window }
 
     RowLayout {

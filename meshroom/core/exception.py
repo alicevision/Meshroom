@@ -7,6 +7,13 @@ class MeshroomException(Exception):
     pass
 
 
+class ChunkProcessError(RuntimeError):
+    """ Raised when a chunk fails, with its log in the message: the log holds the error and its traceback. """
+    def __init__(self, chunkName: str, log: str) -> None:
+        super().__init__(f'Error on node "{chunkName}":\nLog:\n{log}')
+        self.chunkName = chunkName
+
+
 class GraphException(MeshroomException):
     """ Base class for Graph exceptions """
     pass

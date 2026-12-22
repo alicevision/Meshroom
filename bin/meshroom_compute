@@ -27,6 +27,7 @@ import meshroom.core.graph
 from meshroom.core.node import Status
 from meshroom.core.node import ChunkIndex
 from meshroom.core.node import fetchAndPrintLogFiles
+from meshroom.core.exception import ChunkProcessError
 
 
 parser = argparse.ArgumentParser(description='Execute a Graph of processes.')
@@ -204,18 +205,25 @@ if args.node:
         # Restore the log level
         logging.getLogger().setLevel(meshroom.logStringToPython[args.verbose])
         
-    if args.iteration == ChunkIndex.NONE:
-        # Process the whole node
-        if node.getGlobalStatus() == Status.STOPPED:
-            print(f"Node {node}: status is STOPPED")
-            killRunningJob(node)
-        processNode(node)
-    else:
-        chunk = chunks[0]
-        if chunk._status.status == Status.STOPPED:
-            print(f"Chunk {chunk}: status is STOPPED")
-            killRunningJob(node)
-        processChunk(node, chunk)
+    try:
+        if args.iteration == ChunkIndex.NONE:
+            # Process the whole node
+            if node.getGlobalStatus() == Status.STOPPED:
+                print(f"Node {node}: status is STOPPED")
+                killRunningJob(node)
+            processNode(node)
+        else:
+            chunk = chunks[0]
+            if chunk._status.status == Status.STOPPED:
+                print(f"Chunk {chunk}: status is STOPPED")
+                killRunningJob(node)
+            processChunk(node, chunk)
+    except ChunkProcessError as e:
+        if not args.printProcessLogs:
+            raise
+        # Its log, which holds the error, has already been printed
+        print(f'Error on node "{e.chunkName}": see its log above.', file=sys.stderr)
+        sys.exit(1)
 
 else:
     if args.iteration != ChunkIndex.NONE:

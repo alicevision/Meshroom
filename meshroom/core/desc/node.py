@@ -19,6 +19,7 @@ from meshroom import _MESHROOM_ROOT
 from meshroom.common import BaseObject, Property
 from meshroom.core import cgroup
 from meshroom.core.desc.anySet import AnySet
+from meshroom.core.exception import ChunkProcessError
 from meshroom.core.utils import VERBOSE_LEVEL
 
 from .computation import Level, StaticNodeSize
@@ -563,7 +564,7 @@ class BaseNode(object):
             if chunk.subprocess.returncode != 0:
                 with open(chunk.getLogFile(), "r") as logF:
                     logContent = "".join(logF.readlines())
-                raise RuntimeError(f'Error on node "{chunk.name}":\nLog:\n{logContent}')
+                raise ChunkProcessError(chunk.name, logContent)
         finally:
             chunk.subprocess = None
 

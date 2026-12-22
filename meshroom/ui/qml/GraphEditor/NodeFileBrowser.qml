@@ -187,10 +187,10 @@ FocusScope {
 
                 onDoubleClicked: {
                     if (delegateItem.isDir) {
-                        // fileURL is a FolderListModel role providing the URL
-                        root.currentFolder = fileURL
+                        // fileUrl is a FolderListModel role providing the URL
+                        root.currentFolder = fileUrl
                     } else {
-                        Qt.openUrlExternally(fileURL)
+                        Qt.openUrlExternally(fileUrl)
                     }
                 }
             }

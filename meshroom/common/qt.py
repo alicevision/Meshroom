@@ -2,6 +2,25 @@ from PySide6 import QtCore, QtQml
 import shiboken6
 
 
+def consecutiveRuns(indices):
+    """
+    Split sorted indices into runs of consecutive indices.
+
+    Args:
+        indices (list[int]): the sorted indices
+
+    Returns:
+        list[range]: one range per run, e.g. [1, 2, 3, 7, 8] -> [range(1, 4), range(7, 9)]
+    """
+    runs = []
+    for index in indices:
+        if runs and index == runs[-1].stop:
+            runs[-1] = range(runs[-1].start, index + 1)
+        else:
+            runs.append(range(index, index + 1))
+    return runs
+
+
 class QObjectListModel(QtCore.QAbstractListModel):
     """
     QObjectListModel provides a more powerful, but still easy to use, alternative to using
@@ -152,6 +171,26 @@ class QObjectListModel(QtCore.QAbstractListModel):
         self.endInsertRows()
         self.countChanged.emit()
 
+    def insertIndices(self, objectsByIndex):
+        """
+        Insert objects so that each one ends up at its given index, and notify any views.
+        Each run of consecutive indices is inserted at once, and the count is notified once.
+
+        Args:
+            objectsByIndex (dict): the objects to insert, by their index in the model once inserted
+        """
+        if not objectsByIndex:
+            return
+        # In increasing order, so that the objects before each run are already in place
+        for run in consecutiveRuns(sorted(objectsByIndex)):
+            objects = [objectsByIndex[index] for index in run]
+            self.beginInsertRows(QtCore.QModelIndex(), run.start, run.stop - 1)
+            for obj in objects:
+                self._referenceItem(obj)
+            self._objects[run.start:run.start] = objects
+            self.endInsertRows()
+        self.countChanged.emit()
+
     @QtCore.Slot(int, result=QtCore.QObject)
     def at(self, i):
         """ Return the object at index i. """
@@ -210,6 +249,22 @@ class QObjectListModel(QtCore.QAbstractListModel):
             obj = self._objects.pop(i)
             self._dereferenceItem(obj)
         self.endRemoveRows()
+        self.countChanged.emit()
+
+    def removeIndices(self, indices):
+        """
+        Remove the objects at the given indices and notify any views.
+        Each run of consecutive indices is removed at once, and the count is notified once.
+        """
+        if not indices:
+            return
+        # From the end, so that the indices of the runs before do not shift
+        for run in reversed(consecutiveRuns(sorted(set(indices)))):
+            self.beginRemoveRows(QtCore.QModelIndex(), run.start, run.stop - 1)
+            for obj in self._objects[run.start:run.stop]:
+                self._dereferenceItem(obj)
+            del self._objects[run.start:run.stop]
+            self.endRemoveRows()
         self.countChanged.emit()
 
     @QtCore.Slot(QtCore.QObject)

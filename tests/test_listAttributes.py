@@ -159,6 +159,35 @@ class TestListAttribute:
         assert nodeA.listInput.at(1).value == nodeA.listInput.value[1].value
         assert nodeA.listInput.at(2).value == nodeA.listInput.value[2].value == "C"
 
+    def test_removeIndicesAndInsertIndices(self):
+        graph = Graph("")
+        nodeA = graph.addNewNode(NodeWithListAttribute.__name__)
+        nodeB = graph.addNewNode(NodeWithListAttribute.__name__)
+        nodeB.listInput.extend(["A", "B", "C", "D", "E", "F"])
+        nodeA.listInput.append("source")
+        graph.addEdge(nodeA.listInput.at(0), nodeB.listInput.at(1))
+
+        valueChangedCount = []
+        nodeB.listInput.valueChanged.connect(lambda: valueChangedCount.append(1))
+        elementD = nodeB.listInput.at(3)
+        fullNameChangedCount = []
+        elementD.fullNameChanged.connect(lambda: fullNameChangedCount.append(1))
+
+        # Scattered and consecutive indices, in any order: one notification, the edge of "B" is removed
+        nodeB.listInput.removeIndices([4, 0, 1])
+        assert [element.value for element in nodeB.listInput] == ["C", "D", "F"]
+        assert len(valueChangedCount) == 1
+        assert len(graph.edges) == 0
+        assert elementD.fullName.endswith("listInput[1]")
+        assert len(fullNameChangedCount) == 1
+
+        # Restore the removed values at their original indices: "D" shifts back
+        nodeB.listInput.insertIndices({4: "E", 0: "A", 1: "B"})
+        assert [element.value for element in nodeB.listInput] == ["A", "B", "C", "D", "E", "F"]
+        assert len(valueChangedCount) == 2
+        assert elementD.fullName.endswith("listInput[3]")
+        assert len(fullNameChangedCount) == 2
+
 
 class TestNestedListAttribute:
 

@@ -198,7 +198,7 @@ class TestNodeLogger:
             executed["env"] = env
 
         nodeDesc.executeChunkCommandLine = executeChunkCommandLine
-        plugin = SimpleNamespace(runtimeEnv=None, commandPrefix="", commandSuffix="")
+        plugin = SimpleNamespace(runtimeEnv=None, wrapCommand=lambda cmd: cmd)
         node = SimpleNamespace(
             name="TestNode_1",
             graph=SimpleNamespace(filepath=graphFilepath.as_posix()),
@@ -212,7 +212,6 @@ class TestNodeLogger:
 
         nodeDesc.processChunkInEnvironment(chunk)
 
-        assert f'"{graphFilepath.as_posix()}"' in executed["cmd"]
         assert shlex.split(executed["cmd"])[2] == graphFilepath.as_posix()
         assert "--iteration 1" in executed["cmd"]
 
@@ -844,12 +843,15 @@ class TestPrePostProcess:
         assert node.chunks[0]._status.status == Status.NONE
 
         # Process
+        handlers = list(logging.root.handlers)
         try:
             node.preprocess(inCurrentEnv=True)
         except Exception:
             pass
         else:
             raise RuntimeError
+        # The logger is restored: the error logged by the caller does not go to the preprocess log
+        assert logging.root.handlers == handlers
         # We execute the process because we know this will succeed and
         # we want to test that the failed preprocess leads the global status
         node.process(inCurrentEnv=True)

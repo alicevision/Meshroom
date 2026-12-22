@@ -844,12 +844,15 @@ class TestPrePostProcess:
         assert node.chunks[0]._status.status == Status.NONE
 
         # Process
+        handlers = list(logging.root.handlers)
         try:
             node.preprocess(inCurrentEnv=True)
         except Exception:
             pass
         else:
             raise RuntimeError
+        # The logger is restored: the error logged by the caller does not go to the preprocess log
+        assert logging.root.handlers == handlers
         # We execute the process because we know this will succeed and
         # we want to test that the failed preprocess leads the global status
         node.process(inCurrentEnv=True)

@@ -9,12 +9,12 @@ Version Status = Develop / Release
 ### Git
 
 Branches
-    develop: active development branch
-    master: latest release
-    vMAJOR.MINOR: release branch
+  - develop: active development branch
+  - master: latest release
+  - vMAJOR.MINOR: release branch
 
 Tags
-    vMAJOR.MINOR.PATCH: tag for each release
+  - vMAJOR.MINOR.PATCH: tag for each release
 
 
 ### Release Process
@@ -27,7 +27,7 @@ Tags
    - Update the version of all the templates so their version corresponds to the release
    - Create Release note (using https://github.com/cbentejac/github-generate-release-note)
      - ```
-	   ./github-generate-release-note.py -o alicevision -r Meshroom -m "Meshroom MAJOR.MINOR.PATCH" --highlights majorFeature feature --label-include bugfix ci,scope:doc,scope:build -s updated-asc
+	   ./github-generate-release-note.py -o alicevision -r Meshroom -m "Meshroom MAJOR.MINOR.PATCH" --highlights majorFeature --label-include feature bugfix ci,scope:doc,scope:build -s updated-asc
 	   ```
    - PR to develop: "Release MAJOR.MINOR"
  - Build
@@ -60,4 +60,3 @@ Tags
  - Uploads
  - Github release note
  - Email on mailing-list
-

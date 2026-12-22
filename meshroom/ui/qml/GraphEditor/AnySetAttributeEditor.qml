@@ -84,6 +84,16 @@ Pane {
         return splitList(valuesField.text)
     }
 
+    // The values being edited, converted to the type of the choice values (which does not change): the value controls
+    // compare them with the default value, which is a number for a choice of numbers
+    function typedChoiceValues() {
+        var values = choiceValues()
+        var descValues = targetAttribute ? targetAttribute.desc.values : []
+        if (descValues.length > 0 && typeof descValues[0] === "number")
+            return values.map(Number)
+        return values
+    }
+
     function parameters() {
         var params = {
             "name": nameField.text.trim(),
@@ -92,13 +102,10 @@ Pane {
             "advanced": advancedCheckBox.checked
         }
         if (hasDefaultValue) {
+            // The default choices that are no longer available are removed once converted to the type of the choice,
+            // on the Python side (AnySet.getEditedAttributeData)
             if (isNumber)
                 params["defaultValue"] = Number(defaultValue)
-            else if (isMultiChoice)
-                // Only keep the default choices that are still available
-                params["defaultValue"] = defaultValue.filter(function(v) { return choiceValues().includes(v) })
-            else if (isChoice)
-                params["defaultValue"] = choiceValues().includes(defaultValue) ? defaultValue : choiceValues()[0]
             else
                 params["defaultValue"] = defaultValue
         }
@@ -401,7 +408,7 @@ Pane {
         AttributeControls.Choice {
             // The possible values follow the values being edited
             value: root.defaultValue
-            values: root.choiceValues()
+            values: root.typedChoiceValues()
             onEditingFinished: (value) => root.defaultValue = value
         }
     }
@@ -410,7 +417,7 @@ Pane {
         id: choiceMultiComponent
         AttributeControls.ChoiceMulti {
             value: root.defaultValue
-            values: root.choiceValues()
+            values: root.typedChoiceValues()
             customValueColor: Colors.orange
             onToggled: (value, checked) => {
                 var defaultValue = root.defaultValue.slice()

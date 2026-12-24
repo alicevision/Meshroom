@@ -760,33 +760,30 @@ class RemoveSelectedImagesCommand(GraphCommand):
     def __init__(self, graph, cameraInitNode, imagesToRemove, parent=None):
         super().__init__(graph, parent)
         self.cameraInitNode = cameraInitNode
+        viewpoints = cameraInitNode.attribute("viewpoints").getSerializedValue()
+        intrinsics = cameraInitNode.attribute("intrinsics").getSerializedValue()
 
-        # Save current state of viewpoints and intrinsics
-        self.oldViewpoints = cameraInitNode.attribute("viewpoints").getSerializedValue()
-        self.oldIntrinsics = cameraInitNode.attribute("intrinsics").getSerializedValue()
-
-        # Build a set of viewIds to remove based on the provided images list and then the new viewpoints list
+        # Keep, by index, the viewpoints to remove and the intrinsics they are the last to use, to restore them on undo.
+        # Only these elements are removed: resetting the whole lists would recreate all the others, which is slow.
         removeViewIds = {image.viewId.value for image in imagesToRemove}
-        self.newViewpoints = [vp for vp in self.oldViewpoints if vp.get("viewId") not in removeViewIds]
-
-        # Compute set of intrinsicIds that are still referenced by the remaining viewpoints and then
-        # the new intrinsics list
-        keptIntrinsicIds = {vp.get("intrinsicId") for vp in self.newViewpoints}
-        self.newIntrinsics = [intr for intr in self.oldIntrinsics if intr.get("intrinsicId") in keptIntrinsicIds]
+        keptIntrinsicIds = {vp.get("intrinsicId") for vp in viewpoints if vp.get("viewId") not in removeViewIds}
+        self.removedViewpoints = {i: vp for i, vp in enumerate(viewpoints) if vp.get("viewId") in removeViewIds}
+        self.removedIntrinsics = {i: intr for i, intr in enumerate(intrinsics)
+                                  if intr.get("intrinsicId") not in keptIntrinsicIds}
 
         self.title = f"Remove {len(removeViewIds)} Image{'(s)' if len(removeViewIds) > 1 else ''}"
         self.setText(self.title)
 
     def redoImpl(self):
         with GraphModification(self.graph):
-            self.cameraInitNode.viewpoints.value = self.newViewpoints
-            self.cameraInitNode.intrinsics.value = self.newIntrinsics
+            self.cameraInitNode.viewpoints.removeIndices(list(self.removedViewpoints))
+            self.cameraInitNode.intrinsics.removeIndices(list(self.removedIntrinsics))
         return True
 
     def undoImpl(self):
         with GraphModification(self.graph):
-            self.cameraInitNode.viewpoints.value = self.oldViewpoints
-            self.cameraInitNode.intrinsics.value = self.oldIntrinsics
+            self.cameraInitNode.viewpoints.insertIndices(self.removedViewpoints)
+            self.cameraInitNode.intrinsics.insertIndices(self.removedIntrinsics)
 
 
 class MoveNodeCommand(GraphCommand):

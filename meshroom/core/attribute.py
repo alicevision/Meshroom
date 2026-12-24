@@ -1096,44 +1096,70 @@ class ListAttribute(Attribute):
 
     @raiseIfLink
     def insert(self, index, value):
+        values = value if isinstance(value, list) else [value]
+        self.insertIndices({index + i: v for i, v in enumerate(values)})
+
+    @raiseIfLink
+    def insertIndices(self, valuesByIndex):
+        """
+        Insert elements so that each one ends up at its given index.
+        Faster than one insert per element: the list and the graph are notified once.
+
+        Args:
+            valuesByIndex (dict): the values of the elements to insert, by their index in the list once inserted
+        """
         if self._value is None:
             self._value = ListModel(parent=self)
-        values = value if isinstance(value, list) else [value]
-        attrs = [attributeFactory(self._desc.elementDesc, v, self.isOutput, self.node, self)
-                 for v in values]
-        self._value.insert(index, attrs)
+        attrs = {index: attributeFactory(self._desc.elementDesc, value, self.isOutput, self.node, self)
+                 for index, value in valuesByIndex.items()}
+        self._value.insertIndices(attrs)
         self._applyExpr()
-        self._emitShiftedElementsFullNameChanged(index + len(attrs))
+        # The elements already in the list after the first inserted one shifted
+        firstIndex = min(valuesByIndex, default=len(self))
+        self._emitElementsFullNameChanged([i for i in range(firstIndex, len(self)) if i not in valuesByIndex])
         self.valueChanged.emit()
         if self.isInput:
             self.requestGraphUpdate()
 
     @raiseIfLink
     def remove(self, index, count=1):
+        self.removeIndices(range(index, index + count))
+
+    @raiseIfLink
+    def removeIndices(self, indices):
+        """
+        Remove the elements at the given indices.
+        Faster than one remove per element: the list and the graph are notified once.
+
+        Args:
+            indices (list[int]): the indices of the elements to remove
+        """
         if self._value is None:
             return
         if self.node.graph and self.isInput:
             from meshroom.core.graph import GraphModification
             with GraphModification(self.node.graph):
                 # remove potential links
-                for i in range(index, index + count):
+                for i in indices:
                     attr = self._value.at(i)
                     if attr.isLink:
                         # delete edge if the attribute is linked
                         self.node.graph.removeEdge(attr)
-        self._value.removeAt(index, count)
-        self._emitShiftedElementsFullNameChanged(index)
+        self._value.removeIndices(indices)
+        # The elements after the first removed one shifted
+        firstIndex = min(indices, default=len(self))
+        self._emitElementsFullNameChanged(range(firstIndex, len(self)))
         if self.isInput:
             self.requestGraphUpdate()
         self.valueChanged.emit()
 
-    def _emitShiftedElementsFullNameChanged(self, fromIndex):
+    def _emitElementsFullNameChanged(self, indices):
         """
-        Notify the elements from 'fromIndex' (and their children) that their full name changed,
+        Notify the elements at the given indices (and their children) that their full name changed,
         as their index in the list shifted after an insertion or a removal.
         """
-        for idx in range(fromIndex, len(self)):
-            element = self._value.at(idx)
+        for i in indices:
+            element = self._value.at(i)
             element.fullNameChanged.emit()
             for child in element.flatStaticChildren:
                 child.fullNameChanged.emit()

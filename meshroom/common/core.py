@@ -144,6 +144,11 @@ class CoreListModel:
     def removeAt(self, idx, count=1):
         del self._objects[idx:idx+count]
 
+    def removeIndices(self, indices):
+        """ Remove the objects at the given indices. """
+        removed = set(indices)
+        self._objects[:] = [obj for index, obj in enumerate(self._objects) if index not in removed]
+
     def remove(self, obj):
         self._objects.remove(obj)
 
@@ -152,6 +157,11 @@ class CoreListModel:
 
     def insert(self, index, iterable):
         self._objects[index:index] = iterable
+
+    def insertIndices(self, objectsByIndex):
+        """ Insert objects so that each one ends up at its given index (dict: index -> object). """
+        for index in sorted(objectsByIndex):
+            self._objects.insert(index, objectsByIndex[index])
 
 
 def CoreSlot(*args, **kwargs):

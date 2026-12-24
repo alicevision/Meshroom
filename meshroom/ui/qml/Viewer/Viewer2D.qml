@@ -391,8 +391,10 @@ FocusScope {
             // so that the frame index matches the order of the images in the gallery
             // (keep in sync with the ImageGallery sortedModel.lessThan)
             let objs = []
-            for (let i = 0; i < _currentScene.viewpoints.count; i++) {
-                let vp = _currentScene.viewpoints.at(i)
+            // Read the viewpoints once: each access to _currentScene.viewpoints is a call to Python
+            let viewpoints = _currentScene.viewpoints
+            for (let i = 0; i < viewpoints.count; i++) {
+                let vp = viewpoints.at(i)
                 let path = vp.childAttribute("path").value
                 objs.push({ "vp": vp, "path": path, "basename": Filepath.basename(path) })
             }
@@ -1264,8 +1266,9 @@ FocusScope {
                                     "viewIds": Qt.binding(function() {
                                         if (_currentScene) {
                                             let result = [];
-                                            for (let i = 0; i < _currentScene.viewpoints.count; i++) {
-                                                let vp = _currentScene.viewpoints.at(i)
+                                            let viewpoints = _currentScene.viewpoints
+                                            for (let i = 0; i < viewpoints.count; i++) {
+                                                let vp = viewpoints.at(i)
                                                 result.push(vp.childAttribute("viewId").value)
                                             }
                                             return result

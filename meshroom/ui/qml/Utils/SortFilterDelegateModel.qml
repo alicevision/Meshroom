@@ -43,14 +43,17 @@ DelegateModel {
             includeByDefault: true
             // If the source model changes, perform sorting and filtering
             onChanged: {
+                // Items leaving the group (moved by sort): nothing to place
+                if (unsortedItems.count === 0)
+                    return
                 // No sorting: move everything from unsorted to sorted group
                 if(sortRole == "") {
                     unsortedItems.setGroups(0, unsortedItems.count, ["items"])
+                    invalidateFilters()
                 } else {
+                    // Sort and filter only the new items: the filtering of the others did not change
                     sort()
                 }
-                // Perform filter invalidation in both cases
-                invalidateFilters()
             }
         },
         // Group for storing filtered items
@@ -160,15 +163,13 @@ DelegateModel {
         return lower
     }
 
-    /// Perform model sorting
+    /// Perform model sorting, and filter the sorted items
     function sort() {
         while (unsortedItems.count > 0) {
             var item = unsortedItems.get(0)
             var index = insertPosition(lessThan[0], item)
-            item.groups = ["items"]
+            item.groups = respectFilters(item) ? ["items", "filtered"] : ["items"]
             items.move(item.itemsIndex, index)
         }
-        // If some items were actually sorted, filter will be correctly invalidated
-        // as unsortedGroup 'changed' signal will be triggered
     }
 }

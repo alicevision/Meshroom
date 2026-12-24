@@ -2,7 +2,7 @@ import pytest
 
 from PySide6.QtCore import QObject, Property
 
-from meshroom.common.core import CoreDictModel
+from meshroom.common.core import CoreDictModel, CoreListModel
 from meshroom.common.qt import QObjectListModel, QTypedObjectListModel
 
 
@@ -49,3 +49,27 @@ def test_listModel_typed_add():
     obj = QObject()
     with pytest.raises(TypeError):
         m.add(obj)
+
+
+def test_listModel_removeIndices_insertIndices():
+    for ListModel in (CoreListModel, QObjectListModel):
+        m = ListModel()
+        nodes = [DummyNode(str(i)) for i in range(6)]
+        m.extend(list(nodes))
+        counts = []
+        if hasattr(m, "countChanged"):
+            m.countChanged.connect(lambda: counts.append(len(m)))
+
+        # Scattered, consecutive and repeated indices, in any order
+        m.removeIndices([4, 0, 1, 4])
+        assert [m.at(i) for i in range(len(m))] == [nodes[2], nodes[3], nodes[5]]
+
+        # Insert new objects at the indices of the removed ones
+        # (the removed objects are deleted by the Qt model: they cannot be inserted back)
+        newNodes = {4: DummyNode("new4"), 0: DummyNode("new0"), 1: DummyNode("new1")}
+        m.insertIndices(newNodes)
+        assert [m.at(i) for i in range(len(m))] == [newNodes[0], newNodes[1], nodes[2], nodes[3], newNodes[4], nodes[5]]
+
+        if ListModel is QObjectListModel:
+            # The count is notified once per call
+            assert counts == [3, 6]

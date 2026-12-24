@@ -265,7 +265,7 @@ class NodeChunk(BaseObject):
             if self._status.status != Status.STOPPED:
                 executionStatus = Status.ERROR
             raise
-        except (KeyboardInterrupt, SystemError, GeneratorExit):
+        except (KeyboardInterrupt, SystemExit, GeneratorExit):
             executionStatus = Status.STOPPED
             raise
         finally:

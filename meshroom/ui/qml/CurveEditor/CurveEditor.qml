@@ -46,6 +46,16 @@ FocusScope {
 
     /// Extensions (with their leading dot, case insensitive) of the SfMData files that can be dropped on the editor
     property var acceptedExtensions: [".abc", ".sfm", ".usda"]
+    /// Extensions (with their leading dot, case insensitive) of the curves files that can be dropped on the editor
+    property var curvesExtensions: [".json"]
+
+    /// Load the curves and bands of a curves file, replacing those of a previous load of the same file
+    function loadCurvesFile(url) {
+        const added = model.loadFromCurvesFile(url, bands)
+        if (added >= 0)
+            fitAll()
+        return added
+    }
 
     function fitAll() {
         viewer.fitAll()
@@ -136,15 +146,19 @@ FocusScope {
         }
     }
 
-    // Load the camera trajectories of the dropped SfMData files
+    // Load the camera trajectories of the dropped SfMData files, and the dropped curves files
     DropArea {
         id: dropArea
 
         anchors.fill: parent
-        enabled: root.acceptedExtensions.length > 0
+        enabled: root.acceptedExtensions.length > 0 || root.curvesExtensions.length > 0
+
+        function isCurvesFile(url) {
+            return root.model.isAcceptedFile(url, root.curvesExtensions)
+        }
 
         function acceptedUrls(urls) {
-            return urls.filter(url => root.model.isAcceptedFile(url, root.acceptedExtensions))
+            return urls.filter(url => isCurvesFile(url) || root.model.isAcceptedFile(url, root.acceptedExtensions))
         }
 
         onEntered: function(drag) {
@@ -156,8 +170,12 @@ FocusScope {
             if (urls.length === 0)
                 return
             drop.accept()
-            for (const url of urls)
-                root.model.loadFromSfmData(url)
+            for (const url of urls) {
+                if (isCurvesFile(url))
+                    root.model.loadFromCurvesFile(url, root.bands)
+                else
+                    root.model.loadFromSfmData(url)
+            }
             root.fitAll()
         }
 

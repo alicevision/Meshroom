@@ -4,6 +4,7 @@ This guide will help you setup a development environment to launch and contribut
 ## Table of Contents
 
 1. [Use prebuilt release](#use-prebuilt-release)
+    1. [3D Viewer unavailable on Linux](#3d-viewer-unavailable-on-linux)
 2. [Installation from source code](#installation-from-source-code)
     1. [Install minimal dependencies](#install-minimal-dependencies)
         1. [Python environment](#python-environment)
@@ -34,6 +35,33 @@ To quickly run Meshroom without setting up a development environment, follow the
 3. **Run Meshroom**: in the extracted folder, double-click on the "Meshroom" executable to launch it.
 
 To try the latest development version instead, use the nightly build of the `develop` branch: see [NIGHTLY.md](NIGHTLY.md).
+
+### 3D Viewer unavailable on Linux
+
+If you see `3D Viewer unavailable: missing meshViewer plugin from QtAliceVision`, first check that you downloaded the `-full` archive or installed [QtAliceVision](#qtalicevision) separately.
+
+If the plugin is present, a missing shared library can still prevent it from loading.
+Run the following command in the extracted folder to [diagnose plugin loading](https://doc.qt.io/qt-6/deployment-plugins.html).
+
+```bash
+QT_DEBUG_PLUGINS=1 ./Meshroom
+```
+
+Look for the name of the library that Qt could not load in the terminal output.
+
+On Ubuntu 24.04 and 26.04, the following command installs the system libraries used by the [Linux build](.github/workflows/build-binary.yml).
+Some packages require the Universe repository.
+
+```bash
+sudo apt-get update
+sudo apt-get install \
+    libgl1 libegl1 libopengl0 libfontconfig1 libglib2.0-0t64 libdbus-1-3 \
+    libxcb-cursor0 libxcb-xinerama0 libxcb-icccm4 \
+    libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+    libxcb-render-util0 libxcb-shape0 libxkbcommon-x11-0
+```
+
+Restart Meshroom after installing the missing libraries.
 
 ## Installation from source code
 

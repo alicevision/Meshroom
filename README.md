@@ -16,6 +16,8 @@ It also includes interactive widgets for visualizing images and 3D data. Officia
 
 You can [download pre-compiled binaries for the latest release](https://github.com/alicevision/meshroom/releases).
 
+See the [installation guide](INSTALL.md#use-prebuilt-release) for setup and [3D Viewer troubleshooting on Linux](INSTALL.md#3d-viewer-unavailable-on-linux).
+
 If you want to build it yourself, see [**INSTALL.md**](INSTALL.md) to setup the project and pre-requisites.
 
 To use Meshroom with custom plugins, see [**INSTALL_PLUGINS.md**](INSTALL_PLUGINS.md).

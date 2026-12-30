@@ -1087,8 +1087,11 @@ class BaseNode(BaseObject):
             if not self._preprocessChunk:
                 raise RuntimeError("Trying to process preprocess chunk but it doesn't exist")
             self.prepareLogger(ChunkIndex.PREPROCESS)
-            self._preprocessChunk.process(forceCompute, inCurrentEnv)
-            self.restoreLogger()
+            try:
+                self._preprocessChunk.process(forceCompute, inCurrentEnv)
+            finally:
+                # Else the error logged by the caller would go to this chunk's log instead of the console
+                self.restoreLogger()
 
     def process(self, forceCompute=False, inCurrentEnv=False):
         self.createStatusFileIfMissing()
@@ -1104,8 +1107,11 @@ class BaseNode(BaseObject):
             if not self._postprocessChunk:
                 raise RuntimeError("Trying to process postprocess chunk but it doesn't exist")
             self.prepareLogger(ChunkIndex.POSTPROCESS)
-            self._postprocessChunk.process(forceCompute, inCurrentEnv)
-            self.restoreLogger()
+            try:
+                self._postprocessChunk.process(forceCompute, inCurrentEnv)
+            finally:
+                # Else the error logged by the caller would go to this chunk's log instead of the console
+                self.restoreLogger()
 
     def processInlineInputs(self):
         """ Evaluate the inline nodes this node depends on, so that its inputs can be read. """

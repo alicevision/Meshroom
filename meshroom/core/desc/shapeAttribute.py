@@ -49,8 +49,8 @@ class Shape(GroupAttribute):
         return serializedData
 
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         # The items are built by the shape constructor from its keyable state, which is held by the geometry values
         del serializedData["items"]
         geometryValue = self._geometryValueDesc()
@@ -79,21 +79,9 @@ class ShapeList(ListAttribute):
         from meshroom.core.attribute import ShapeListAttribute
         return ShapeListAttribute
 
-    def clone(self):
-        return self.__class__(shape=self.elementDesc.clone(),
-                              name=self.name,
-                              label=self.label,
-                              description=self.description,
-                              commandLineGroup=self.commandLineGroup,
-                              advanced=self.advanced,
-                              semantic=self.semantic,
-                              enabled=self.enabled,
-                              visible=self.visible,
-                              exposed=self.exposed)
-
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         # The element description is given to the constructor as the shape
         serializedData["shape"] = serializedData.pop("elementDesc")
         return serializedData
@@ -140,23 +128,6 @@ class SurveyPoint(Shape):
         super(SurveyPoint, self).__init__(geometryItems, name, label, description, commandLineGroup=None, advanced=advanced,
                                        semantic=semantic, enabled=enabled, visible=visible, exposed=exposed)
 
-    def clone(self):
-        clone = self.__class__(
-             name=self.name,
-             label=self.label,
-             description=self.description,
-             keyable=self.items[0].keyable,
-             keyType=self.items[0].keyType,
-             commandLineGroup=self.commandLineGroup,
-             advanced=self.advanced,
-             semantic=self.semantic,
-             enabled=self.enabled,
-             visible=self.visible,
-             exposed=self.exposed
-        )
-        clone._items = [item.clone() for item in self._items]
-        return clone
-    
 
 class Point2d(Shape):
     """
@@ -176,22 +147,6 @@ class Point2d(Shape):
         super(Point2d, self).__init__(geometryItems, name, label, description, commandLineGroup=None, advanced=advanced,
                                       semantic=semantic, enabled=enabled, visible=visible, exposed=exposed)
 
-    def clone(self):
-        clone = self.__class__(
-             name=self.name,
-             label=self.label,
-             description=self.description,
-             keyable=self.items[0].keyable,
-             keyType=self.items[0].keyType,
-             commandLineGroup=self.commandLineGroup,
-             advanced=self.advanced,
-             semantic=self.semantic,
-             enabled=self.enabled,
-             visible=self.visible,
-             exposed=self.exposed
-        )
-        clone._items = [item.clone() for item in self._items]
-        return clone
 
 class Line2d(Shape):
     """
@@ -211,22 +166,6 @@ class Line2d(Shape):
         super(Line2d, self).__init__(geometryItems, name, label, description, commandLineGroup=None, advanced=advanced,
                                      semantic=semantic, enabled=enabled, visible=visible, exposed=exposed)
 
-    def clone(self):
-        cloned = self.__class__(
-             name=self.name,
-             label=self.label,
-             description=self.description,
-             keyable=self.items[0].keyable,
-             keyType=self.items[0].keyType,
-             commandLineGroup=self.commandLineGroup,
-             advanced=self.advanced,
-             semantic=self.semantic,
-             enabled=self.enabled,
-             visible=self.visible,
-             exposed=self.exposed
-        )
-        cloned._items = [item.clone() for item in self._items]
-        return cloned
 
 class Rectangle(Shape):
     """
@@ -248,22 +187,6 @@ class Rectangle(Shape):
         super(Rectangle, self).__init__(geometryItems, name, label, description, commandLineGroup=None, advanced=advanced,
                                         semantic=semantic, enabled=enabled, visible=visible, exposed=exposed)
 
-    def clone(self):
-        cloned = self.__class__(
-             name=self.name,
-             label=self.label,
-             description=self.description,
-             keyable=self.items[0].keyable,
-             keyType=self.items[0].keyType,
-             commandLineGroup=self.commandLineGroup,
-             advanced=self.advanced,
-             semantic=self.semantic,
-             enabled=self.enabled,
-             visible=self.visible,
-             exposed=self.exposed
-        )
-        cloned._items = [item.clone() for item in self._items]
-        return cloned
 
 class Circle(Shape):
     """
@@ -284,20 +207,3 @@ class Circle(Shape):
         # ShapeAttribute constructor
         super(Circle, self).__init__(geometryItems, name, label, description, commandLineGroup=None, advanced=advanced,
                                      semantic=semantic, enabled=enabled, visible=visible, exposed=exposed)
-
-    def clone(self):
-        cloned = self.__class__(
-             name=self.name,
-             label=self.label,
-             description=self.description,
-             keyable=self.items[0].keyable,
-             keyType=self.items[0].keyType,
-             commandLineGroup=self.commandLineGroup,
-             advanced=self.advanced,
-             semantic=self.semantic,
-             enabled=self.enabled,
-             visible=self.visible,
-             exposed=self.exposed
-        )
-        cloned._items = [item.clone() for item in self._items]
-        return cloned

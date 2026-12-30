@@ -344,3 +344,98 @@ def test_shape_desc_short_description_keeps_keyable_state(shapeType, keyable):
         rebuiltDesc = attributeDescriptionFactory(dict(shortDesc, name=shapeDesc.name))
         assert type(rebuiltDesc) is shapeType
         assert geometryValueDesc(rebuiltDesc).keyable is keyable
+
+
+def customSettingsDescs():
+    """Return descriptions with settings that are not constructor parameters of attributeDescriptionFactory."""
+    return [
+        desc.ChoiceParam(name="choice", label="choice", description="", value=["a"], values=["a", "b"], exclusive=False,
+                         saveValuesOverride=True, joinChar=",", exposed=True),
+        desc.StringParam(name="string", label="string", description="", value="", uidIgnoreValue="", visible=False,
+                         commandLineGroup="otherParams"),
+        desc.IntParam(name="int", label="int", description="", value=0, range=(1, 10, 1), autoValue=0, autoLabel="None",
+                      autoIcon="block"),
+        desc.ListAttribute(name="list", label="list", description="", joinChar=",", uidIgnoreValueIfEmpty=True,
+                           elementDesc=desc.StringParam(name="string", label="string", description="", value="", uidIgnoreValue="")),
+        desc.GroupAttribute(name="group", label="group", description="", joinChar=",", brackets="[]", items=[
+            desc.BoolParam(name="bool", label="bool", description="", value=True, exposed=True),
+            desc.FloatParam(name="float", label="float", description="", value=0.5, range=(0.0, 1.0, 0.1), autoValue=-1.0)]),
+    ]
+
+
+CUSTOM_SETTINGS_DESCRIPTIONS = customSettingsDescs()
+
+
+def settingsState(attributeDesc):
+    """
+    Return the settings of 'attributeDesc' that can be serialized as JSON (see desc.Attribute.settingsAsDict),
+    along with the settings of its descendants (group items, list elements), recursively.
+    """
+    from meshroom.core.desc.attribute import _isSettingField, _notSerializable, _serializableField
+    state = {"type": type(attributeDesc).__name__}
+    for field, fieldValue in vars(attributeDesc).items():
+        serializedValue = _serializableField(fieldValue)
+        if _isSettingField(field) and serializedValue is not _notSerializable:
+            state[field] = serializedValue
+    if isinstance(attributeDesc, desc.ListAttribute):
+        state["elementDesc"] = settingsState(attributeDesc.elementDesc)
+    elif isinstance(attributeDesc, desc.GroupAttribute):
+        state["items"] = [settingsState(item) for item in attributeDesc.items]
+    return state
+
+
+@pytest.mark.parametrize("attributeDesc", DESCRIPTIONS + CUSTOM_SETTINGS_DESCRIPTIONS,
+                         ids=DESCRIPTION_IDS + [f"custom_{attributeDesc.name}" for attributeDesc in CUSTOM_SETTINGS_DESCRIPTIONS])
+def test_desc_serialization_keeps_all_settings(attributeDesc):
+    """
+    A description rebuilt from its JSON serialization has the same settings as the source one (e.g. joinChar,
+    uidIgnoreValue, autoValue, exposed), as well as its descendants, so that it gives the same command line and UID.
+    """
+    rebuiltDesc = attributeDescriptionFactory(json.loads(json.dumps(attributeDesc.asDict())))
+    assert settingsState(rebuiltDesc) == settingsState(attributeDesc)
+
+
+@pytest.mark.parametrize("attributeDesc", DESCRIPTIONS, ids=DESCRIPTION_IDS)
+def test_desc_serialization_omits_default_settings(attributeDesc):
+    """The settings restored from the constructor parameters are not serialized again: a default description has no extra key."""
+    assert attributeDesc.settingsAsDict(attributeDesc._serializedParameters()) == {}
+
+
+@pytest.mark.parametrize("attributeDesc", CUSTOM_SETTINGS_DESCRIPTIONS, ids=[d.name for d in CUSTOM_SETTINGS_DESCRIPTIONS])
+def test_anyset_child_settings_save_load(tmp_path, attributeDesc):
+    """
+    The settings of a child duplicated into an AnySet are kept when its description is edited, and when the graph is
+    saved and reloaded, along with the node UID.
+    """
+    graph = Graph("test")
+    node = graph.addNewNode("DynamicNode")
+    attribute = node.ins.duplicateAttribute(SimpleNamespace(desc=attributeDesc))
+    graph.update()
+    expectedState = settingsState(attribute.desc)
+
+    edited = node.ins.replaceAttribute(attribute, node.ins.getEditedAttributeData(attribute, {"label": "Edited"}))
+    assert edited.label == "Edited"
+    assert settingsState(edited.desc) == expectedState
+
+    graphFile = str(tmp_path / "graph.mg")
+    graph.update()
+    graph.save(graphFile)
+    loadedNode = loadGraph(graphFile).node(node.name)
+    assert not isinstance(loadedNode, CompatibilityNode), loadedNode.issueDetails
+    assert settingsState(loadedNode.ins.childAttribute(attributeDesc.name).desc) == expectedState
+    assert loadedNode._uid == node._uid
+
+
+def test_desc_factory_restores_legacy_serialized_settings():
+    """
+    The settings written by older versions in the description of a list element but not restored by them
+    (commandLineGroup) are restored; the invalidate and enabled flags are not, as the AnySet children are always
+    invalidating and enabled.
+    """
+    serializedData = dict(name="list", label="list", description="", type="ListAttribute", value=[], elementDesc=dict(
+        name="string", label="string", description="", type="StringParam", value="", commandLineGroup="otherParams",
+        enabled=False, invalidate=False, keyable=False, keyType=None))
+    elementDesc = attributeDescriptionFactory(serializedData).elementDesc
+    assert elementDesc.commandLineGroup == "otherParams"
+    assert elementDesc.enabled is True
+    assert elementDesc.invalidate is True

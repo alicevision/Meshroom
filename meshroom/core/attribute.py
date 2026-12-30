@@ -73,8 +73,16 @@ def removeLegacyFlattenedItems(items: list) -> list:
     return directItems
 
 
+# Keys of a serialized description that are given to the constructor by attributeDescriptionFactory
+_DESCRIPTION_CONSTRUCTOR_KEYS = frozenset(("type", "name", "label", "description", "value", "defaultValue", "elementDesc",
+                                           "items", "values", "exclusive", "keyable", "keyType", "shape", "advanced",
+                                           "semantic", "range"))
+
+
 def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
-    """ Retrieve the corresponding Attribute Description from the given dictionary
+    """ Retrieve the corresponding Attribute Description from the given dictionary:
+        the description is built from its constructor parameters, then gets the other serialized settings
+        (see desc.Attribute.settingsAsDict).
     """
     attrClass = getattr(desc, descType.get('type', None))
     if not attrClass:
@@ -137,7 +145,9 @@ def attributeDescriptionFactory(descType: dict) -> AttributeDescription:
     if semantic and not issubclass(attrClass, desc.Flow):
         kwargs['semantic'] = semantic
 
-    return attrClass(**kwargs)
+    attributeDesc = attrClass(**kwargs)
+    attributeDesc.restoreSettings({key: value for key, value in descType.items() if key not in _DESCRIPTION_CONSTRUCTOR_KEYS})
+    return attributeDesc
 
 def attributeFactory(description: AttributeDescription, value, isOutput: bool, node, root=None, parent=None):
     """
@@ -482,6 +492,16 @@ class Attribute(BaseObject):
         return self.value
 
     def asDict(self) -> dict:
+        """
+        Return the serialization of the attribute: its value along with its description, from which it is restored
+        (e.g. for an AnySet child) with the same command line and UID, even without the description of its node type.
+        """
+        serializedData = self._serializedDescription()
+        serializedData.update(self.desc.settingsAsDict(serializedData))
+        return serializedData
+
+    def _serializedDescription(self) -> dict:
+        """ Return the serialization of the attribute value, along with the constructor parameters of its description. """
         serializedData = {
             "name": self.name,
             "label": self.label,
@@ -538,7 +558,8 @@ class Attribute(BaseObject):
             except AssertionError as e:
                 logging.error(f"Attribute {self._getFullName()} value contains an error ({self.value}, {type(self.value)})")
                 raise e
-            v = self._desc.joinChar.join(self._getEvalValue())
+            # The values of a choice are not necessarily strings (e.g. numbers)
+            v = self._desc.joinChar.join(str(value) for value in self._getEvalValue())
             if withQuotes and v:
                 return f'"{v}"'
             return v
@@ -602,6 +623,16 @@ class Attribute(BaseObject):
             return True
 
         return False
+
+    def isUidIgnored(self) -> bool:
+        """
+        Return whether the attribute does not contribute to the UID of its node or parent, as its value is the one
+        to ignore (see desc.Attribute.checkUidIgnoreValue, e.g. an empty invalidation string).
+        """
+        # The value of a link to a dynamic output is not read: when loading a graph, the UIDs are computed before the
+        # dynamic output values are loaded. The key values of a keyable attribute are never ignored.
+        dynamicOutputLink = self.isLink and self.inputRootLink.desc.isDynamicValue
+        return not dynamicOutputLink and not self.keyable and self.desc.checkUidIgnoreValue(self.value)
 
     def uid(self) -> str:
         """
@@ -1039,8 +1070,8 @@ class ChoiceParam(Attribute):
         }
 
     # Override
-    def asDict(self) -> dict:
-        serializedData = super().asDict()
+    def _serializedDescription(self) -> dict:
+        serializedData = super()._serializedDescription()
         serializedData["values"] = list(self.desc.values)
         serializedData["exclusive"] = self.desc.exclusive
         return serializedData
@@ -1358,8 +1389,8 @@ class ListAttribute(Attribute):
                any(attribute.hasAnyOutputLinks for attribute in self._value if hasattr(attribute, 'hasAnyOutputLinks'))
 
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedDescription(self) -> dict:
+        serializedData = super()._serializedDescription()
         serializedData['elementDesc'] = self.desc._elementDesc.asDict()
         return serializedData
 
@@ -1516,7 +1547,8 @@ class GroupAttribute(Attribute, Expandable):
 
         uids = []
         for _, v in self._value.items():
-            if v.enabled and v.invalidate:
+            # Like a node attribute, an item whose value is the one to ignore does not contribute
+            if v.enabled and v.invalidate and not v.isUidIgnored():
                 uids.append(v.uid())
         return hashValue(uids)
 
@@ -1527,7 +1559,7 @@ class GroupAttribute(Attribute, Expandable):
             attr.updateInternals()
 
     # Override
-    def asDict(self) -> dict:
+    def _serializedDescription(self) -> dict:
         # Only the direct items are serialized, their own descendants being serialized by them.
         # The value of the group is defined by the serialized values of its items (see AnySet._serializedAttributeValue).
         serializedData = {
@@ -2224,11 +2256,31 @@ class AnySet(GroupAttribute):
             raise ValueError(f"Attribute '{attribute.fullName}' is not a child of '{self.fullName}'.")
 
         editedParameters = self._validatedParameters(attribute.desc, parameters)
+        # A choice only keeps the default values that are still available. They are compared once converted to the type
+        # of the choice, as the same number can be written differently (e.g. "2" and "2.0" for a float choice).
+        if "values" in editedParameters and "defaultValue" in editedParameters:
+            values, defaultValue = editedParameters["values"], editedParameters["defaultValue"]
+            if not attribute.desc.exclusive:
+                editedParameters["defaultValue"] = [value for value in defaultValue if value in values]
+            elif defaultValue not in values and values:
+                editedParameters["defaultValue"] = values[0]
         data = {**attribute.asDict(), **editedParameters}
 
         self._validateAttributeName(data["name"], attribute)
         if not data["label"]:
             raise ValueError("Attribute label cannot be empty.")
+
+        # A choice saving its overridden values serializes its value along with them (see ChoiceParam.getSerializedValue):
+        # the edition applies to the value itself. The editor always sends the values of the description: the overridden
+        # values are kept unless the values are edited, in which case the edited values replace them.
+        valuesOverride = None
+        if isinstance(attribute, ChoiceParam) and isinstance(data["value"], dict):
+            valuesOverride = data["value"][attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUES]
+            data["value"] = data["value"][attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUE]
+            if editedParameters.get("values", attribute.desc.values) == list(attribute.desc.values):
+                editedParameters.pop("values", None)
+            else:
+                valuesOverride = None
 
         # An attribute at its default value follows the new one; a keyable one keeps its key values
         if "defaultValue" in editedParameters and attribute.isDefault and not attribute.isLink and not attribute.keyable:
@@ -2241,6 +2293,10 @@ class AnySet(GroupAttribute):
             elif data["value"] not in data["values"]:
                 defaultValue = data.get("defaultValue")
                 data["value"] = defaultValue if defaultValue in data["values"] else next(iter(data["values"]), data["value"])
+
+        if valuesOverride is not None:
+            data["value"] = {attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUE: data["value"],
+                             attribute.desc._OVERRIDE_SERIALIZATION_KEY_VALUES: valuesOverride}
 
         # Same form as asDict(), which leaves out these parameters when they are not set
         if "defaultValue" in data and data["defaultValue"] == data["value"]:
@@ -2259,7 +2315,8 @@ class AnySet(GroupAttribute):
             "label": stripped,
             "description": stripped,
             "advanced": bool,
-            "values": list,
+            # A choice without values nor default value has no type to convert its values to
+            "values": lambda values: list(values) if attributeDesc._valueType is type(None) else [attributeDesc.conformValue(value) for value in values],
             "defaultValue": attributeDesc.validateValue,
             "range": lambda valueRange: cls._validatedRange(attributeDesc, valueRange),
         }
@@ -2543,8 +2600,11 @@ class AnySet(GroupAttribute):
         # The children are user-defined: their names and structures are part of the AnySet definition,
         # so they contribute to the UID along with the children values.
         # The children are identified by their names, so they are sorted by name: their order does not count.
+        # Like a node attribute, a child whose value is the one to ignore (e.g. an empty invalidation string) does not contribute.
         uids = []
         for child in sorted(self._value, key=lambda child: child.name):
+            if child.isUidIgnored():
+                continue
             uids.append((child.name, AnySet._schemaKey(child.desc), child.uid()))
         return hashValue(uids)
 

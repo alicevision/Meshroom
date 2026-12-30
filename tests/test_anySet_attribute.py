@@ -279,6 +279,48 @@ def test_edit_anyset_choice_values_drops_unavailable_value():
     assert anySet.replaceAttribute(multiChoiceAttr, multiChoiceData).value == ["b"]
 
 
+def test_edit_anyset_choice_keeps_available_default_value():
+    """
+    A choice keeps its default value if it is still available, compared once converted to the type of the choice
+    (the editor sends the values as text, in which the same number can be written differently), or gets the first value.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    choiceAttr = anySet.insertAttribute({"name": "choice", "label": "Choice", "type": "ChoiceParam",
+                                         "value": 2.0, "values": [1.5, 2.0]}, 0)
+
+    # The same values, written differently
+    choiceData = anySet.getEditedAttributeData(choiceAttr, {"defaultValue": 2, "values": ["1.5", "2"]})
+    assert anySet.replaceAttribute(choiceAttr, choiceData).desc.value == 2.0
+
+    # The default value is no longer available
+    choiceAttr = anySet.childAttribute("choice")
+    choiceData = anySet.getEditedAttributeData(choiceAttr, {"defaultValue": 2, "values": ["1.5", "3"]})
+    assert anySet.replaceAttribute(choiceAttr, choiceData).desc.value == 1.5
+
+
+def test_edit_anyset_multi_choice_keeps_available_default_values():
+    """
+    A multiple choice keeps the default values that are still available, compared once converted to the type of the
+    choice, and drops the others.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    multiChoiceAttr = anySet.insertAttribute({"name": "multi", "label": "Multi", "type": "ChoiceParam",
+                                              "value": [1.0, 2.0], "values": [1.0, 2.0, 3.0], "exclusive": False}, 0)
+    multiChoiceData = anySet.getEditedAttributeData(multiChoiceAttr, {"defaultValue": [1, 2], "values": ["2.0", "3"]})
+    assert anySet.replaceAttribute(multiChoiceAttr, multiChoiceData).desc.value == [2.0]
+
+
+def test_numeric_multi_choice_value_str():
+    """The values of a multiple choice holding numbers are joined in its command line value."""
+    graph, dynamicNode = initGraphAndNode()
+    multiChoiceAttr = dynamicNode.ins.insertAttribute({"name": "multi", "label": "Multi", "type": "ChoiceParam", "value": [1, 3],
+                                                       "values": [1, 2, 3], "exclusive": False}, 0)
+    graph.update()
+    assert multiChoiceAttr.getValueStr(withQuotes=False) == "1 3"
+
+
 def test_edit_anyset_attribute_rejects_invalid_parameters():
     graph, dynamicNode = initGraphAndNode()
     anySet = dynamicNode.ins
@@ -803,6 +845,207 @@ def test_nodes_with_different_anyset_values_have_different_uids():
     child1.value = 1
     child2.value = 9
     assert node1._uid != node2._uid
+
+
+def test_duplicated_choice_keeps_values():
+    graph, dynamicNode = initGraphAndNode()
+    srcNode = graph.addNewNode("DynamicNode")
+    anySet = srcNode.ins
+    single = anySet.insertAttribute({"name": "single", "label": "Single", "type": "ChoiceParam", "value": 2, "values": [1, 2, 4]}, 0)
+    multi = anySet.insertAttribute({"name": "multi", "label": "Multi", "type": "ChoiceParam", "value": ["a"], "values": ["a", "b"], "exclusive": False}, 1)
+
+    newSingle = dynamicNode.ins.duplicateAttribute(single)
+    assert newSingle.desc.values == [1, 2, 4]
+    assert newSingle.value == 2
+    newMulti = dynamicNode.ins.duplicateAttribute(multi)
+    assert newMulti.desc.values == ["a", "b"]
+    assert not newMulti.desc.exclusive
+    assert newMulti.value == ["a"]
+
+
+def test_clone_keeps_number_ranges():
+    assert list(desc.IntParam(name="i", value=1, range=(0, 10, 1)).clone().range) == [0, 10, 1]
+    assert list(desc.FloatParam(name="f", value=0.5, range=(0.0, 1.0, 0.1)).clone().range) == [0.0, 1.0, 0.1]
+
+
+def _descFields(attributeDesc):
+    """ Return the fields of a description, with the child descriptions replaced by their own fields. """
+    def convert(fieldValue):
+        if isinstance(fieldValue, desc.Attribute):
+            return _descFields(fieldValue)
+        if isinstance(fieldValue, (list, tuple)):
+            return [convert(item) for item in fieldValue]
+        if isinstance(fieldValue, dict):
+            return {key: convert(item) for key, item in fieldValue.items()}
+        return fieldValue
+    return {key: convert(fieldValue) for key, fieldValue in vars(attributeDesc).items() if key != "destroyed"}
+
+
+@pytest.mark.parametrize("attributeDesc", [
+    desc.ChoiceParam(name="c", value=["a"], values=["a", "b"], exclusive=False, saveValuesOverride=True, joinChar=","),
+    desc.StringParam(name="s", value="", uidIgnoreValue="", validators=[]),
+    desc.IntParam(name="i", value=1, range=(0, 10, 1), autoValue=0, autoLabel="None"),
+    desc.ListAttribute(elementDesc=desc.IntParam(name="e", value=1), name="l", value=[], joinChar=",", uidIgnoreValueIfEmpty=True),
+    desc.GroupAttribute(items=[desc.BoolParam(name="b", value=True)], name="g", joinChar=",", brackets="[]"),
+    AnySetDesc(name="set", items=[desc.File(name="f", value="")], editable=False),
+    desc.Size2d(name="size", width=1.0, height=2.0, widthRange=(0.0, 4.0, 1.0)),
+    desc.Rectangle(name="rect", label="Rect", description=""),
+    desc.Flow(name="flow"),
+])
+def test_clone_keeps_all_settings(attributeDesc):
+    cloned = attributeDesc.clone()
+    assert type(cloned) is type(attributeDesc)
+    assert _descFields(cloned) == _descFields(attributeDesc)
+
+
+def test_clone_is_independent():
+    validators = [lambda node, attribute: (True, [])]
+    group = desc.GroupAttribute(items=[desc.ChoiceParam(name="c", value="a", values=["a"])], name="g", validators=validators)
+    cloned = group.clone()
+    assert cloned.items[0] is not group.items[0]
+    cloned.items[0]._values.append("b")
+    cloned.validators.append(validators[0])
+    assert group.items[0].values == ["a"]
+    assert group.validators == validators and len(validators) == 1
+
+
+def test_choice_clone_keeps_values_override_and_join_char():
+    cloned = desc.ChoiceParam(name="c", value="a", values=["a"], saveValuesOverride=True, joinChar=",").clone()
+    assert cloned._saveValuesOverride
+    assert cloned.joinChar == ","
+
+
+def test_list_clone_keeps_uid_ignore_value_and_validators():
+    from meshroom.core.desc.validators import NotEmptyValidator
+
+    validators = [NotEmptyValidator()]
+    cloned = desc.ListAttribute(elementDesc=desc.IntParam(name="e", value=1), name="l", value=[],
+                                uidIgnoreValueIfEmpty=True, validators=validators).clone()
+    assert cloned.checkUidIgnoreValue([])
+    assert cloned.validators == validators
+
+
+def test_group_clone_keeps_validators():
+    from meshroom.core.desc.validators import NotEmptyValidator
+
+    validators = [NotEmptyValidator()]
+    cloned = desc.GroupAttribute(items=[desc.IntParam(name="e", value=1)], name="g", validators=validators).clone()
+    assert cloned.validators == validators
+
+
+def test_string_clone_keeps_uid_ignore_value():
+    assert desc.StringParam(name="s", value="", uidIgnoreValue="").clone().checkUidIgnoreValue("")
+
+
+@pytest.mark.parametrize("exclusive,value", [(True, "c"), (False, ["b", "c"])], ids=["exclusive", "nonExclusive"])
+def test_edit_anyset_choice_with_values_override(exclusive, value):
+    """
+    The edition of a choice saving its overridden values keeps its value: along with the overridden values when the
+    values of the description are left unchanged (the editor always sends them), or replaced by the edited values,
+    among which the selected values that are still available are kept.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    choiceDesc = desc.ChoiceParam(name="choice", label="Choice", description="", value="a" if exclusive else ["a"],
+                                  values=["a", "b"], exclusive=exclusive, saveValuesOverride=True)
+    choiceAttr = anySet.duplicateAttribute(SimpleNamespace(desc=choiceDesc))
+    choiceAttr.values = ["a", "b", "c"]
+    choiceAttr.value = value
+
+    choiceAttr = anySet.replaceAttribute(choiceAttr, anySet.getEditedAttributeData(choiceAttr, {"label": "Edited", "values": ["a", "b"]}))
+    assert choiceAttr.label == "Edited"
+    assert choiceAttr.value == value
+    assert choiceAttr.getValues() == ["a", "b", "c"]
+
+    choiceAttr = anySet.replaceAttribute(choiceAttr, anySet.getEditedAttributeData(choiceAttr, {"values": ["b", "c", "d"]}))
+    assert choiceAttr.value == value
+    assert choiceAttr.getValues() == ["b", "c", "d"]
+
+
+@pytest.mark.parametrize("attributeDesc,value", [
+    (desc.StringParam(name="invalidation", label="Invalidation", description="", value="", uidIgnoreValue=""), "v2"),
+    (desc.ListAttribute(name="inputs", label="Inputs", description="", uidIgnoreValueIfEmpty=True,
+                        elementDesc=desc.StringParam(name="input", label="Input", description="", value="")), ["a"]),
+], ids=["uidIgnoreValue", "uidIgnoreValueIfEmpty"])
+def test_anyset_child_uid_ignore_value(attributeDesc, value):
+    """
+    Like a node attribute, an AnySet child whose value is the one to ignore (e.g. an empty invalidation string)
+    does not contribute to the node UID, until its value changes.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    graph.update()
+    uidWithoutChild = dynamicNode._uid
+
+    child = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=attributeDesc))
+    graph.update()
+    assert child.isUidIgnored()
+    assert dynamicNode._uid == uidWithoutChild
+
+    child.value = value
+    graph.update()
+    assert not child.isUidIgnored()
+    assert dynamicNode._uid != uidWithoutChild
+
+
+@pytest.mark.parametrize("itemDesc,value", [
+    (desc.StringParam(name="invalidation", label="Invalidation", description="", value="", uidIgnoreValue=""), "v2"),
+    (desc.ListAttribute(name="inputs", label="Inputs", description="", uidIgnoreValueIfEmpty=True,
+                        elementDesc=desc.StringParam(name="input", label="Input", description="", value="")), ["a"]),
+], ids=["uidIgnoreValue", "uidIgnoreValueIfEmpty"])
+def test_group_item_uid_ignore_value(itemDesc, value):
+    """
+    Like a node attribute, a group item whose value is the one to ignore does not contribute to the group UID,
+    until its value changes.
+    """
+    graph, dynamicNode = initGraphAndNode()
+    otherItem = desc.IntParam(name="int", label="Int", description="", value=1, range=(0, 10, 1))
+    groupWithoutItem = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=desc.GroupAttribute(
+        name="groupWithoutItem", label="Group", description="", items=[otherItem])))
+    group = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=desc.GroupAttribute(
+        name="group", label="Group", description="", items=[otherItem, itemDesc])))
+    graph.update()
+    assert group.uid() == groupWithoutItem.uid()
+
+    group.childAttribute(itemDesc.name).value = value
+    graph.update()
+    assert group.uid() != groupWithoutItem.uid()
+
+
+def test_edit_anyset_choice_keeps_type_of_values():
+    graph, dynamicNode = initGraphAndNode()
+    anySet = dynamicNode.ins
+    choiceAttr = anySet.insertAttribute({"name": "choice", "label": "Choice", "type": "ChoiceParam", "value": 2, "values": [1, 2, 4]}, 0)
+
+    # The edition form sends the values as text
+    data = anySet.getEditedAttributeData(choiceAttr, {"defaultValue": 2, "values": ["1", "2", "4"]})
+    assert data == choiceAttr.asDict()
+
+    data = anySet.getEditedAttributeData(choiceAttr, {"defaultValue": 2, "values": ["1", "2", "8"]})
+    assert anySet.replaceAttribute(choiceAttr, data).desc.values == [1, 2, 8]
+
+    with pytest.raises(ValueError):
+        anySet.getEditedAttributeData(choiceAttr, {"values": ["1", "x"]})
+
+
+def test_edit_anyset_choice_without_type_keeps_values():
+    graph, dynamicNode = initGraphAndNode()
+    source = desc.ChoiceParam(name="choice", value=None, values=[])
+    choiceAttr = dynamicNode.ins.duplicateAttribute(SimpleNamespace(desc=source))
+
+    data = dynamicNode.ins.getEditedAttributeData(choiceAttr, {"values": ["a", "b"]})
+    assert data["values"] == ["a", "b"]
+
+
+def test_duplicated_number_keeps_range_after_edit():
+    graph, dynamicNode = initGraphAndNode()
+    srcNode = graph.addNewNode("DynamicNode")
+    source = srcNode.ins.insertAttribute({"name": "number", "label": "Number", "type": "IntParam", "value": 2, "range": [0, 8, 2]}, 0)
+
+    duplicated = dynamicNode.ins.duplicateAttribute(source)
+    assert list(duplicated.desc.range) == [0, 8, 2]
+    edited = dynamicNode.ins.replaceAttribute(duplicated, dynamicNode.ins.getEditedAttributeData(duplicated, {"label": "Edited"}))
+    assert list(edited.desc.range) == [0, 8, 2]
+    assert edited.value == 2
 
 
 def test_dynamic_inputs_serialized_in_todict():

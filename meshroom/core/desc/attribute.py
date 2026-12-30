@@ -67,6 +67,56 @@ the parameter has been set by the user (None is a valid parameter passed value)
 """
 _setParamSentinel = object()
 
+
+def _cloneField(fieldValue):
+    """ Return a copy of a description field: child descriptions are cloned, containers are copied. """
+    if isinstance(fieldValue, Attribute):
+        return fieldValue.clone()
+    if isinstance(fieldValue, list):
+        return [_cloneField(item) for item in fieldValue]
+    if isinstance(fieldValue, tuple):
+        return tuple(_cloneField(item) for item in fieldValue)
+    if isinstance(fieldValue, dict):
+        return {key: _cloneField(item) for key, item in fieldValue.items()}
+    return fieldValue
+
+
+# Marks a description field that cannot be serialized as JSON (e.g. a function)
+_notSerializable = object()
+
+
+def _serializableField(fieldValue):
+    """ Return the JSON form of a description field (tuples become lists), or _notSerializable if it has none. """
+    if fieldValue is None or isinstance(fieldValue, (bool, int, float, str)):
+        return fieldValue
+    if isinstance(fieldValue, (list, tuple)):
+        items = [_serializableField(item) for item in fieldValue]
+        return _notSerializable if any(item is _notSerializable for item in items) else items
+    if isinstance(fieldValue, dict) and all(isinstance(key, str) for key in fieldValue):
+        items = {key: _serializableField(item) for key, item in fieldValue.items()}
+        return _notSerializable if any(item is _notSerializable for item in items.values()) else items
+    return _notSerializable
+
+
+# Fields of a description that are not settings: serialized in their own form (name, label, description, default value,
+# descendants), computed by the constructor (expression and dynamic value states, value type), not serializable (validators),
+# or always reset on the restored descriptions (the AnySet children, restored from their serialization, are always
+# invalidating and enabled, see AnySet._makeInvalidatingAndEnabled)
+_NON_SETTING_FIELDS = frozenset(("_name", "_label", "_description", "_value", "_items", "_elementDesc",
+                                 "_isExpression", "_isDynamicValue", "_valueType", "_validators",
+                                 "_invalidate", "_enabled"))
+# Fields created by the base object itself (e.g. its parent), computed on first use
+_baseObjectFields = None
+
+
+def _isSettingField(field: str) -> bool:
+    """ Return whether 'field' is a setting of a description, i.e. a field that its serialization must keep. """
+    global _baseObjectFields
+    if _baseObjectFields is None:
+        _baseObjectFields = frozenset(vars(BaseObject()))
+    return field.startswith("_") and field not in _NON_SETTING_FIELDS and field not in _baseObjectFields
+
+
 class Attribute(BaseObject):
     """
     """
@@ -160,22 +210,84 @@ class Attribute(BaseObject):
         return self._validators
 
     def clone(self):
-        return self.__class__(
-                name=self.name,
-                label=self.label,
-                description=self.description,
-                value=self.value,
-                advanced=self.advanced,
-                semantic=self.semantic,
-                commandLineGroup=self.commandLineGroup,
-                enabled=self.enabled,
-                invalidate=self.invalidate,
-                visible=self.visible,
-                exposed=self.exposed,
-                validators=self.validators
-            )
+        """
+        Return an independent copy of this description, keeping all of its settings.
+
+        The copy is made field by field rather than by calling the constructor, so that a setting added to a
+        description is kept without having to update a clone() override. Child descriptions are cloned
+        recursively, and lists, tuples and dicts are copied so that the copy can be modified without affecting the source.
+        """
+        cloned = self.__class__.__new__(self.__class__)
+        BaseObject.__init__(cloned)
+        # Fields created by the base object itself (e.g. its 'destroyed' signal) belong to the new object
+        ownFields = set(cloned.__dict__)
+        for key, fieldValue in self.__dict__.items():
+            if key not in ownFields:
+                cloned.__dict__[key] = _cloneField(fieldValue)
+        return cloned
 
     def asDict(self):
+        """
+        Return the serialization of this description, from which attributeDescriptionFactory restores it.
+
+        Returns:
+            dict: the constructor parameters, along with the settings they do not restore (see settingsAsDict).
+        """
+        serializedData = self._serializedParameters()
+        serializedData.update(self.settingsAsDict(serializedData))
+        return serializedData
+
+    def settingsAsDict(self, serializedData: dict) -> dict:
+        """
+        Return the settings of this description that are not restored from 'serializedData' by attributeDescriptionFactory.
+
+        Every field of the description is a setting (e.g. joinChar, uidIgnoreValue, exposed), except the ones in
+        _NON_SETTING_FIELDS. A setting is serialized under its field name without the leading underscore, and only
+        when it differs from the one of the description restored without it, so that a description keeps the same
+        command line and UID once restored. A setting that cannot be serialized as JSON (e.g. a function) is left out.
+
+        Args:
+            serializedData: the serialization of the description, without the settings.
+
+        Returns:
+            dict: the settings to add to 'serializedData'.
+        """
+        # Import within the method to prevent cyclic dependencies
+        from meshroom.core.attribute import attributeDescriptionFactory
+        try:
+            referenceFields = vars(attributeDescriptionFactory(serializedData))
+        except Exception:
+            # Not restorable from these parameters alone: serialize all the settings
+            referenceFields = {}
+        settings = {}
+        for field, fieldValue in vars(self).items():
+            key = field[1:]
+            if not _isSettingField(field) or key in serializedData:
+                continue
+            serializedValue = _serializableField(fieldValue)
+            if serializedValue is _notSerializable:
+                continue
+            if field in referenceFields and _serializableField(referenceFields[field]) == serializedValue:
+                continue
+            settings[key] = serializedValue
+        return settings
+
+    def restoreSettings(self, settings: dict):
+        """
+        Set the settings serialized by settingsAsDict on this description.
+
+        Args:
+            settings: the serialized settings, by field name without the leading underscore. The keys that are
+                      not settings of this description are ignored.
+        """
+        fields = vars(self)
+        for key, value in settings.items():
+            field = f"_{key}"
+            if field in fields and _isSettingField(field):
+                fields[field] = value
+
+    def _serializedParameters(self):
+        """ Return the serialization of the parameters given to the constructor of this description. """
         serializedData = {
             'type': self.__class__.__name__,
             'name':self.name,
@@ -306,24 +418,9 @@ class ListAttribute(Attribute):
             return self._elementDesc.matchDescription(value[0], strict)
         return True
 
-    def clone(self):
-        return self.__class__(elementDesc=self.elementDesc.clone(),
-                              name=self.name,
-                              label=self.label,
-                              description=self.description,
-                              commandLineGroup=self.commandLineGroup,
-                              advanced=self.advanced,
-                              semantic=self.semantic,
-                              enabled=self.enabled,
-                              joinChar=self.joinChar,
-                              visible=self.visible,
-                              exposed=self.exposed,
-                              value=self.value
-                              )
-
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         # The keyable state and invalidate flag of a list are defined by its element description, which is serialized instead
         for key in ("keyable", "keyType", "invalidate"):
             serializedData.pop(key)
@@ -448,23 +545,9 @@ class GroupAttribute(Attribute):
             allInvalidations.append(desc.invalidate)
         return allInvalidations
 
-    def clone(self):
-        return self.__class__(items=[item.clone() for item in self._items],
-                              name=self.name,
-                              label=self.label,
-                              description=self.description,
-                              commandLineGroup=self.commandLineGroup,
-                              advanced=self.advanced,
-                              semantic=self.semantic,
-                              enabled=self.enabled,
-                              joinChar=self.joinChar,
-                              brackets=self.brackets,
-                              visible=self.visible,
-                              exposed=self.exposed)
-
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         # The value, keyable state and invalidate flag of a group are defined by its items, which are serialized instead
         for key in ("value", "keyable", "keyType", "invalidate"):
             serializedData.pop(key)
@@ -495,25 +578,6 @@ class Param(Attribute):
                                     keyable=keyable, keyType=keyType, commandLineGroup=commandLineGroup, advanced=advanced,
                                     enabled=enabled, invalidate=invalidate, semantic=semantic,
                                     uidIgnoreValue=uidIgnoreValue, visible=visible, exposed=exposed, validators=validators)
-
-    #Override
-    def clone(self):
-        return self.__class__(
-                name=self.name,
-                label=self.label,
-                description=self.description,
-                value=self.value,
-                advanced=self.advanced,
-                semantic=self.semantic,
-                commandLineGroup=self.commandLineGroup,
-                enabled=self.enabled,
-                keyable=self.keyable,
-                keyType=self.keyType,
-                invalidate=self.invalidate,
-                visible=self.visible,
-                exposed=self.exposed,
-                validators=self.validators
-            )
 
 
 class File(Attribute):
@@ -547,8 +611,6 @@ class File(Attribute):
             return self.name, ValueTypeErrors.TYPE
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        return Attribute.clone(self)
 
 class BoolParam(Param):
     """
@@ -605,14 +667,6 @@ class AutoValueMixin:
             return False
         return True
 
-    #Override
-    def clone(self):
-        cloned = super().clone()
-        cloned._autoValue = self._autoValue
-        cloned._autoLabel = self._autoLabel
-        cloned._autoIcon = self._autoIcon
-        return cloned
-
 
 class IntParam(AutoValueMixin, Param):
     """
@@ -659,14 +713,8 @@ class IntParam(AutoValueMixin, Param):
         return "", ValueTypeErrors.NONE
 
     # Override
-    def clone(self):
-        clone = super().clone()
-        clone._range = list(self._range)
-        return clone
-
-    # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         serializedData['range'] = list(self._range)
         return serializedData
 
@@ -720,14 +768,8 @@ class FloatParam(AutoValueMixin, Param):
         return "", ValueTypeErrors.NONE
 
     # Override
-    def clone(self):
-        clone = super().clone()
-        clone._range = list(self._range)
-        return clone
-
-    # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         serializedData['range'] = list(self._range)
         return serializedData
 
@@ -763,21 +805,6 @@ class PushButtonParam(Param):
 
     def checkValueTypes(self):
         return "", ValueTypeErrors.NONE
-
-    def clone(self):
-        return self.__class__(
-            name=self.name,
-            label=self.label,
-            description=self.description,
-            commandLineGroup=self.commandLineGroup,
-            advanced=self.advanced,
-            enabled=self.enabled,
-            invalidate=self.invalidate,
-            semantic=self.semantic,
-            visible=self.visible,
-            exposed=self.exposed,
-            validators=self.validators
-        )
 
     # Override
     def shortDesc(self) -> dict:
@@ -878,16 +905,9 @@ class ChoiceParam(Param):
 
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        clone = Attribute.clone(self)
-        clone._values = list(self._values)
-        clone._exclusive = self._exclusive
-        clone._valueType = self._valueType
-        return clone
-
     # Override
-    def asDict(self):
-        serializedData = super().asDict()
+    def _serializedParameters(self):
+        serializedData = super()._serializedParameters()
         serializedData['values'] = list(self._values)
         serializedData['exclusive'] = self._exclusive
         return serializedData
@@ -935,8 +955,6 @@ class StringParam(Param):
             return self.name, ValueTypeErrors.TYPE
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        return Attribute.clone(self)
 
 class ColorParam(Param):
     """
@@ -968,8 +986,6 @@ class ColorParam(Param):
             return self.name, ValueTypeErrors.TYPE
         return "", ValueTypeErrors.NONE
 
-    def clone(self):
-        return Attribute.clone(self)
 
 class Flow(Attribute):
     """

@@ -288,6 +288,7 @@ AliceVision.PanoramaViewer {
                         "gamma": Qt.binding(function() { return hdrImageToolbar.gammaValue }),
                         "gain": Qt.binding(function() { return hdrImageToolbar.gainValue }),
                         "channelModeString": Qt.binding(function() { return hdrImageToolbar.channelModeValue }),
+                        "premultiply": Qt.binding(function() { return !hdrImageToolbar.unpremultiplyValue }),
                         "downscaleLevel": Qt.binding(function() { return downscale }),
                         "source":  Qt.binding(function() { return sourceItem }),
                         "surface.msfmData": Qt.binding(function() { return root.msfmData }),

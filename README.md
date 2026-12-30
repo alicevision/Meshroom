@@ -5,7 +5,7 @@ Meshroom is an open-source, node-based visual programming framework—a flexible
 Meshroom uses a nodal system where each node represents a specific operation, and output attributes can seamlessly feed into subsequent steps. When a node’s attribute is modified, only the affected downstream nodes are invalidated, while cached intermediate results are reused to minimize unnecessary computation.
 
 Meshroom supports both local and distributed execution, enabling efficient parallel processing on render farms.
-It also includes interactive widgets for visualizing images and 3D data. Official releases come with built-in plugins for computer vision and machine learning tasks.
+It also includes interactive widgets for visualizing images and 3D data.
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/alicevision/Meshroom)
 [![CII Best Practices](https://bestpractices.coreinfrastructure.org/projects/2997/badge)](https://bestpractices.coreinfrastructure.org/projects/2997)
@@ -15,6 +15,8 @@ It also includes interactive widgets for visualizing images and 3D data. Officia
 # Get the project
 
 You can [download pre-compiled binaries for the latest release](https://github.com/alicevision/meshroom/releases).
+For photogrammetry, choose the `-full` archive: it includes AliceVision, its pipeline templates, and the QtAliceVision viewer plugins.
+The smaller Meshroom-only archive is for users who provide their own AliceVision installation or only need other plugins.
 
 If you want to build it yourself, see [**INSTALL.md**](INSTALL.md) to setup the project and pre-requisites.
 
@@ -51,7 +53,7 @@ The Meshroom UI is divided into several key areas:
  - [Meshroom FAQ](https://github.com/alicevision/meshroom/wiki)
 
 
-# Plugins bundled by default
+# Included in the full archive
 
 ## AliceVision Plugin
 
@@ -69,14 +71,14 @@ The AliceVision plugin offers comprehensive pipelines for:
 - **Multi-View Photometric Stereo** combining photogrammetry with photometric stereo
 
 
-## Segmentation Plugin
-
-[MrSegmentation](https://github.com/meshroomHub/mrSegmentation): A set of nodes for AI-powered image segmentation from natural language prompts. The plugin leverages foundation models to automatically identify and isolate specific objects or regions in images based on textual descriptions, enabling intuitive content-aware processing workflows.
-
-
 # Other plugins
 
 See [MeshroomHub](https://github.com/meshroomHub) for more plugins.
+
+## Segmentation Plugin
+
+[mrSegmentation](https://github.com/meshroomHub/mrSegmentation) can turn a text prompt into an object mask for each photo, so a reconstruction can ignore the background.
+It is a separate download, even with the `-full` archive. Install it from the Plugin Manager if your pipeline uses its nodes; see the [installation guide](https://github.com/meshroomHub/mrSegmentation/blob/main/INSTALL.md) for model downloads and hardware requirements.
 
 ## DepthEstimation Plugin
 
